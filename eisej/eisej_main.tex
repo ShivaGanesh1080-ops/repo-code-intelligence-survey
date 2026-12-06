@@ -11,7 +11,15 @@
 \usepackage{listings}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric,calc}
-\def\UrlBreaks{\do\.\do\@\do\\\do\/\do\!\do\_\do\|\do\;\do\>\do\]\do\)\do\,\do\?\do\'\do+\do\=\do\#\do\-}
+\usepackage{xurl}
+% Keep xurl alphanumeric+punctuation breaks plus '-', excluding ':' so https:// stays together
+\def\UrlBreaks{\do\.\do\@\do\\\do\/\do\!\do\_\do\|\do\;\do\>\do\]%
+\do\)\do\,\do\?\do\&\do\'\do+\do\=\do\#\do\-%
+\do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j\do\k\do\l%
+\do\m\do\n\do\o\do\p\do\q\do\r\do\s\do\t\do\u\do\v\do\w\do\x\do\y\do\z%
+\do\A\do\B\do\C\do\D\do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L%
+\do\M\do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X\do\Y\do\Z%
+\do0\do1\do2\do3\do4\do5\do6\do7\do8\do9}
 \def\UrlBigBreaks{\do\/}
 
 \definecolor{codebg}{RGB}{248,249,250}
@@ -217,7 +225,7 @@ All quantitative systems checks in Section~\ref{sec:rq2} were executed via a det
 \begin{enumerate}
   \item \textbf{Analytical 5M-LOC Sizing Check:} Programmatic evaluation of FP32 vector memory, HNSW 64-bit/32-bit adjacency overhead, 100M-chunk cluster extrapolation, DiskANN PQ RAM, ColBERTv2 2-bit residual compression, and CSR topology equations.
   \item \textbf{Real Python AST Structural Audit:} Automated traversal of all 942 non-test Python source modules present in the local Python~3.11 standard library and \texttt{matplotlib} package ($471{,}839$ physical lines, $3{,}812{,}890$ regex-tokenized code symbols, $23{,}169$ parsed functions/coroutines, $0$ syntax parse failures). For each module, we measure (a) whether non-overlapping token windows $W \in \{128, 256, 512\}$ split function spans across chunk boundaries, (b) token retention under AST signature-only vs.\ signature-plus-docstring interface skeletonization, and (c) static call-target concentration across $98{,}471$ \texttt{ast.Call} AST nodes targeting $12{,}691$ distinct identifier or attribute names.
-  \item \textbf{Controlled MRL Filtering Micro-Benchmark:} Using fixed seed \texttt{np.random.\allowbreak default\_rng(42)}, we synthesize $N=20{,}000$ unit-normalized $1536$-D vectors across 150 topic clusters with exponential prefix decay ($\exp(-j/220)$) plus isotropic intra-cluster noise ($0.85\sigma$) alongside $200$ queries, comparing median brute-force $d=1536$ cosine scan latency against two-stage MRL filtering ($d' \in \{64, 128, 256, 512\}$, candidate pools $K_{\mathrm{cand}} \in \{25, 60, 150, 300\}$) measured via Recall@10 and wall-clock median latency.
+  \item \textbf{Controlled MRL Filtering Micro-Benchmark:} Using fixed seed \texttt{np.\allowbreak random.\allowbreak default\_rng(42)}, we synthesize $N=20{,}000$ unit-normalized $1536$-D vectors across 150 topic clusters with exponential prefix decay ($\exp(-j/220)$) plus isotropic intra-cluster noise ($0.85\sigma$) alongside $200$ queries, comparing median brute-force $d=1536$ cosine scan latency against two-stage MRL filtering ($d' \in \{64, 128, 256, 512\}$, candidate pools $K_{\mathrm{cand}} \in \{25, 60, 150, 300\}$) measured via Recall@10 and wall-clock median latency.
 \end{enumerate}
 AI-assisted tooling was utilized during Crossref/DataCite/OpenAlex metadata verification scripting and LaTeX structural refactoring, with every bibliography identifier, analytical formula, and runtime JSON output verified directly by the author.
 
@@ -446,24 +454,26 @@ Table~\ref{tab:microbench} and Figures~\ref{fig:structural}--\ref{fig:scaling} p
 \label{tab:microbench}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
-\begin{tabularx}{\textwidth}{@{}X R{62mm}@{}}
+\resizebox{0.98\textwidth}{!}{%
+\begin{tabular}{@{\hspace{4pt}}l r@{\hspace{6pt}}}
 \toprule
 \textbf{Measured Structural / Systems Metric} & \textbf{Observed Value} \\
 \midrule
-\multicolumn{2}{@{}p{\textwidth}@{}}{\textit{A. Real Multi-File Python Corpus (942 files, 471,839 LOC, 23,169 functions, 0 parse failures)}} \\
+\multicolumn{2}{@{\hspace{4pt}}l}{\textit{A. Real Multi-File Python Corpus (942 files, 471,839 LOC, 23,169 functions, 0 parse failures)}} \\
 Fixed-Window AST Severance ($W=128 / 256 / 512$) & $52.59\%$ / $33.55\%$ / $19.19\%$ \\
 Avoidable Severance ($\mathrm{len}\le W$: $128 / 256 / 512$) & $37.42\%$ / $26.08\%$ / $16.79\%$ \\
 AST Skeleton Compression (w/ Docstrings / Sig-Only) & $3.58\times$ ($72.06\%$ red.) / $9.74\times$ ($89.74\%$ red.) \\
 Static Call Concentration (Top 1\% / 5\% / 10\% of 12,691 targets) & $44.67\%$ / $64.33\%$ / $72.75\%$ of $98{,}471$ calls \\
 \midrule
-\multicolumn{2}{@{}p{\textwidth}@{}}{\textit{B. Controlled Two-Stage MRL Funnel ($N=20{,}000$, $d=1536$, $Q=200$, Seed=42)}} \\
+\multicolumn{2}{@{\hspace{4pt}}l}{\textit{B. Controlled Two-Stage MRL Funnel ($N=20{,}000$, $d=1536$, $Q=200$, Seed=42)}} \\
 Exact $d=1536$ Brute-Force Median Scan Latency & $12.892$\,ms ($100.0\%$ baseline) \\
-MRL $d'=64$ ($K_{\mathrm{cand}}=60$ / $150$) & $0.475$\,ms ($63.60\%$ R@10)\newline $0.747$\,ms ($99.20\%$, $17.27\times$) \\
-MRL $d'=128$ ($K_{\mathrm{cand}}=60$ / $150$) & $0.513$\,ms ($71.20\%$ R@10)\newline $0.745$\,ms ($99.75\%$, $17.31\times$) \\
-MRL $d'=256$ ($K_{\mathrm{cand}}=60$ / $150$) & $1.861$\,ms ($81.40\%$ R@10)\newline $2.113$\,ms ($99.85\%$, $6.10\times$) \\
-MRL $d'=512$ ($K_{\mathrm{cand}}=60$ / $150$) & $2.924$\,ms ($90.40\%$ R@10)\newline $3.161$\,ms ($100.0\%$, $4.08\times$) \\
+MRL $d'=64$ ($K_{\mathrm{cand}}=60$ / $150$) & \begin{tabular}[t]{@{}r@{}}$0.475$\,ms ($63.60\%$ R@10) \\ $0.747$\,ms ($99.20\%$, $17.27\times$)\end{tabular} \\
+MRL $d'=128$ ($K_{\mathrm{cand}}=60$ / $150$) & \begin{tabular}[t]{@{}r@{}}$0.513$\,ms ($71.20\%$ R@10) \\ $0.745$\,ms ($99.75\%$, $17.31\times$)\end{tabular} \\
+MRL $d'=256$ ($K_{\mathrm{cand}}=60$ / $150$) & \begin{tabular}[t]{@{}r@{}}$1.861$\,ms ($81.40\%$ R@10) \\ $2.113$\,ms ($99.85\%$, $6.10\times$)\end{tabular} \\
+MRL $d'=512$ ($K_{\mathrm{cand}}=60$ / $150$) & \begin{tabular}[t]{@{}r@{}}$2.924$\,ms ($90.40\%$ R@10) \\ $3.161$\,ms ($100.0\%$, $4.08\times$)\end{tabular} \\
 \bottomrule
-\end{tabularx}
+\end{tabular}%
+}
 \end{table}
 
 \begin{figure}[t]
