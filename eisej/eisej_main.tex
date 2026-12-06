@@ -10,7 +10,9 @@
 \usepackage{array}
 \usepackage{listings}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric,calc}
+\def\UrlBreaks{\do\.\do\@\do\\\do\/\do\!\do\_\do\|\do\;\do\>\do\]\do\)\do\,\do\?\do\'\do+\do\=\do\#\do\-}
+\def\UrlBigBreaks{\do\/}
 
 \definecolor{codebg}{RGB}{248,249,250}
 \definecolor{codeframe}{RGB}{210,215,220}
@@ -83,12 +85,15 @@
   \textbf{Gap:} Existing surveys review LLM capabilities or retrieval workflows qualitatively without quantifying vector-graph memory scaling, empirical token-window fragmentation, or cross-partition benchmark disparities.\\
   \textbf{Objective:} We taxonomy-map repository code intelligence (RQ1), measure index scaling and Python code structure (RQ2), formalize context assembly and caching (RQ3), audit benchmark gaps (RQ4), and classify pipeline threats and priorities (RQ5).\\
   \textbf{Method:} We performed a criteria-bounded critical survey spanning 2018--2026 across 99 verified sources (70 peer-reviewed, 22 preprints, 7 technical reports), an analytical 5-million-line sizing model, a Python abstract syntax tree (AST) audit over 942 modules (471,839 lines), and a synthetic 20,000-vector Matryoshka filtering test.\\
-  \textbf{Contributions:} We classify five retrieval paradigms and show 256-token fixed windows sever a third of functions [33.55\%], interface skeletonization cuts tokens nearly tenfold [9.74$\times$], and 1\% of symbols absorb over two-fifths of static calls [44.67\%]. Two-stage Matryoshka filtering achieves strong median speedup [17.27$\times$] at near-exact recall [99.2\%], our benchmark audit reveals a wide cross-file retrieval deficit [21.6\% on CrossCodeEval Python], and we publish a replication package.\\
+  \textbf{Contributions:} We classify five retrieval paradigms and show 256-token fixed windows sever a third of functions [33.55\%], interface skeletonization cuts tokens nearly tenfold [9.74$\times$], and 1\% of symbols absorb over two-fifths of static calls [44.67\%]. Two-stage Matryoshka filtering achieves strong median speedup [17.27$\times$] at near-exact recall [99.20\%], our benchmark audit reveals a wide cross-file retrieval deficit [21.6\% on CrossCodeEval Python], and we publish a replication package.\\
   \textbf{Limitations:} Scope: The code audit inspects Python standard library and matplotlib modules rather than statically typed monorepos, and latency tests use synthetic vectors. Validity: Single-author bounded curation lacks multi-rater screening, and tabulated issue scores span heterogeneous scaffolds.\\
   \textbf{Implications:} For practice: Teams should pair AST-aligned chunking with degree-discounted graph traversal and strict Model Context Protocol tool sandboxing. For research: Future benchmarks must emphasize polyglot live issues and formal static analyzers inside agent loops.
 \end{abstract}
 
+\let\SavedUrlBreaks\UrlBreaks
+\def\UrlBreaks{\do\/}
 \maketitle
+\let\UrlBreaks\SavedUrlBreaks
 
 \section{Introduction}\label{sec:intro}
 
@@ -233,27 +238,28 @@ where $\mathcal{S}_{\mathrm{task}}$ evaluates functional correctness (e.g., unit
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
   font=\footnotesize,
-  node distance=5mm and 7mm,
-  box/.style={draw=black!75, rounded corners=2pt, fill=white, align=center, minimum height=9.5mm, text width=31mm, inner sep=2.5pt, line width=0.5pt},
-  phase/.style={draw=black!35, dashed, rounded corners=3pt, fill=black!3, inner sep=4.5pt},
-  arr/.style={-{Stealth[length=2mm]}, line width=0.65pt, draw=black!80}
+  node distance=6mm and 16mm,
+  box/.style={draw=black!75, rounded corners=2pt, fill=white, align=center, minimum height=9.5mm, text width=28mm, inner sep=2.5pt, line width=0.5pt},
+  phase/.style={draw=black!35, dashed, rounded corners=3pt, fill=black!3, inner sep=4pt},
+  arr/.style={-{Stealth[length=2mm]}, line width=0.65pt, draw=black!80},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.2pt}
 ]
   % Phase 1
   \node[box] (repo) {\textbf{Source Repository}\\$\mathcal{F}=\{f_1,\dots,f_N\}$, Git Diffs};
-  \node[box, below=of repo] (parse) {\textbf{Syntactic Parsing}\\Tree-sitter AST, cAST, LSP};
-  \node[box, below=of parse] (analysis) {\textbf{Program Analysis}\\Call Graph, DFG, CFG};
+  \node[box, below=6mm of repo] (parse) {\textbf{Syntactic Parsing}\\Tree-sitter AST, cAST, LSP};
+  \node[box, below=6mm of parse] (analysis) {\textbf{Program Analysis}\\Call Graph, DFG, CFG};
 
-  % Phase 2
-  \node[box, right=9mm of repo] (vec) {\textbf{Vector Store}\\HNSW / DiskANN / MRL};
-  \node[box, below=14mm of vec] (graph) {\textbf{Graph Store}\\CSR / Neo4j / Unified SQL};
+  % Phase 2 (align top row with repo and bottom row with analysis)
+  \node[box, right=16mm of repo] (vec) {\textbf{Vector Store}\\HNSW / DiskANN / MRL};
+  \node[box] (graph) at (vec |- analysis) {\textbf{Graph Store}\\CSR / Neo4j / Unified SQL};
 
   % Phase 3
-  \node[box, right=9mm of vec] (route) {\textbf{Hybrid Router}\\BM25 + Dense + PPR ($\mathcal{Q}$)};
-  \node[box, below=14mm of route] (asm) {\textbf{Context Assembler}\\Knapsack ($B$), Topo-Sort};
+  \node[box, right=16mm of vec] (route) {\textbf{Hybrid Router}\\BM25 + Dense + PPR ($\mathcal{Q}$)};
+  \node[box] (asm) at (route |- analysis) {\textbf{Context Assembler}\\Knapsack ($B$), Topo-Sort};
 
   % Phase 4
-  \node[box, right=9mm of route] (llm) {\textbf{LLM Generator}\\KV-Cache Prefix / Policy};
-  \node[box, below=14mm of llm] (exec) {\textbf{Sandbox \& MCP}\\Tests, Static Slicing, Tools};
+  \node[box, right=16mm of route] (llm) {\textbf{LLM Generator}\\KV-Cache Prefix / Policy};
+  \node[box] (exec) at (llm |- analysis) {\textbf{Sandbox \& MCP}\\Tests, Static Slicing, Tools};
 
   \begin{scope}[on background layer]
     \node[phase, fit=(repo)(parse)(analysis), label={[font=\footnotesize\bfseries]above:1. Ingestion \& Parsing}] (p1) {};
@@ -262,18 +268,23 @@ where $\mathcal{S}_{\mathrm{task}}$ evaluates functional correctness (e.g., unit
     \node[phase, fit=(llm)(exec), label={[font=\footnotesize\bfseries]above:4. Agentic Synthesis}] (p4) {};
   \end{scope}
 
+  % Channel midpoints strictly between dashed phase containers
+  \coordinate (m12) at ($(p1.east)!0.5!(p2.west)$);
+  \coordinate (m23) at ($(p2.east)!0.5!(p3.west)$);
+  \coordinate (m34) at ($(p3.east)!0.5!(p4.west)$);
+  \coordinate (in_route) at ([yshift=-2mm]route.west);
+  \coordinate (in_llm) at ([yshift=-2mm]llm.west);
+
   \draw[arr] (repo) -- (parse);
   \draw[arr] (parse) -- (analysis);
-  \draw[arr] (parse.east) -| ([xshift=-4mm]vec.west) -- (vec.west) node[pos=0.1, above, font=\scriptsize]{Chunks};
-  \draw[arr] (analysis.east) -- (graph.west |- analysis.east) -- (graph.south);
-  \path (analysis.east) -- (graph.west |- analysis.east) node[midway, below, font=\scriptsize]{Edges};
-  \draw[arr] (vec.east) -- node[above, font=\scriptsize]{Top-$k$} (route.west);
-  \draw[arr] (graph.east) -- ([xshift=4mm]graph.east) |- ([yshift=-2mm]route.west);
-  \path (graph.east) -- ([xshift=4mm]graph.east) node[midway, below, yshift=-2pt, font=\scriptsize]{Subgraph};
+  \draw[arr] (parse.east) -- (m12 |- parse.east) -- node[lbl]{Chunks} (m12 |- vec.west) -- (vec.west);
+  \draw[arr] (analysis.east) -- node[above, font=\scriptsize, yshift=1pt]{Edges} (graph.west);
+  \draw[arr] (vec.east) -- node[above, font=\scriptsize, yshift=1pt]{Top-$k$} (route.west);
+  \draw[arr] (graph.east) -- (m23 |- graph.east) -- node[lbl]{Subgraph} (m23 |- in_route) -- (in_route);
   \draw[arr] (route) -- node[right, font=\scriptsize]{$\mathcal{Z}_{\mathrm{cand}}$} (asm);
-  \draw[arr] (asm.east) -| ([xshift=-4mm]llm.west) -- ([yshift=-2mm]llm.west) node[pos=0.05, above, font=\scriptsize]{Prompt $Z^*$};
+  \draw[arr] (asm.east) -- (m34 |- asm.east) -- node[lbl]{Prompt $Z^*$} (m34 |- in_llm) -- (in_llm);
   \draw[arr] (llm) -- node[right, font=\scriptsize]{Patch $y$} (exec);
-  \draw[arr] (exec.south) -- ++(0,-4mm) -| node[pos=0.25, below, font=\scriptsize]{Iterative Error / Trace Feedback} (route.south);
+  \draw[arr] (exec.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\scriptsize]{Iterative Error / Trace Feedback} (asm.south);
 \end{tikzpicture}%
 }
 \caption{End-to-end architecture of repository-scale code intelligence systems, integrating incremental AST parsing and static call/data-flow analysis with hybrid ANN-graph indexing, topological context assembly, and closed-loop verification.}
@@ -423,7 +434,7 @@ To make storage and memory constraints concrete, we derive a reproducible parame
 \subsubsection*{Reproducible Python structural audit and MRL funnel benchmark}\label{sec:audit_results}
 Table~\ref{tab:microbench} and Figures~\ref{fig:structural}--\ref{fig:scaling} present the verified measurements executed via \texttt{scripts/run\_benchmarks.py}. Four concrete empirical findings emerge:
 \begin{enumerate}
-  \item \textbf{Naive Window Chunking Severely Fragments Functions:} Across 942 real Python files ($471{,}839$ LOC, $23{,}169$ functions), a common $256$-token window severs $33.55\%$ of all functions—and $26.08\%$ of functions shorter than $256$ tokens ($52.59\%$ at $W=128$; $19.19\%$ at $W=512$)—empirically validating the necessity of AST-preserving split-merge chunkers such as cAST~\cite{zhang2025cast}.
+  \item \textbf{Naive Window Chunking Severely Fragments Functions:} Across 942 real Python files ($471{,}839$ LOC, $23{,}169$ functions), a common $256$-token window severs $33.55\%$ of all functions—and $26.08\%$ of functions fitting within $256$ tokens ($\mathrm{len}\le 256$; $52.59\%$ at $W=128$, $19.19\%$ at $W=512$)—empirically validating the necessity of AST-preserving split-merge chunkers such as cAST~\cite{zhang2025cast}.
   \item \textbf{Skeletonization Achieves Nearly an Order-of-Magnitude Compression:} Retaining AST class headers, imports, and typed signatures strips $89.74\%$ of raw tokens ($9.74\times$ compression, reducing $3{,}812{,}890$ tokens to $391{,}384$), or $72.06\%$ ($3.58\times$, $1{,}065{,}207$ tokens) when preserving docstrings, explaining why repository-map techniques~\cite{gauthier2024aider} fit multi-megabyte codebases inside compact prompts.
   \item \textbf{Empirical Call-Target Skew Explains Hub Dilution:} Across $98{,}471$ static call sites and $12{,}691$ unique targets, the top $1\%$ of symbols (dominated by \texttt{len} at $3{,}119$, \texttt{.append} at $2{,}581$, \texttt{isinstance} at $2{,}383$, \texttt{ValueError} at $1{,}614$, and \texttt{.get} at $1{,}324$) absorb $44.67\%$ of all edges (and top $5\%$ absorb $64.33\%$), confirming why unnormalized PageRank leaks relevance mass without degree discounting~(Equation~(\ref{eq:degdiscount})).
   \item \textbf{MRL Funnel Trade-offs:} Under our controlled NumPy MRL benchmark (Figure~\ref{fig:scaling}b), tight candidate pools ($K_{\mathrm{cand}}=60$) expose steady prefix-dimensional degradation from $90.40\%$ Recall@10 ($d'=512$) down to $63.60\%$ ($d'=64$), whereas expanding the second-stage pool to $K_{\mathrm{cand}}=150$ restores Recall@10 to $99.20\%$ at $d'=64$ ($0.747$\,ms vs.\ $12.892$\,ms exact scan, $17.27\times$ speedup) and $99.85\%$ at $d'=256$ ($2.113$\,ms, $6.10\times$ speedup).
@@ -434,23 +445,23 @@ Table~\ref{tab:microbench} and Figures~\ref{fig:structural}--\ref{fig:scaling} p
 \caption{Reproducible Empirical Audit Across 942 Python Modules and Controlled Two-Stage MRL Funnel Micro-Benchmark}
 \label{tab:microbench}
 \footnotesize
-\setlength{\tabcolsep}{5pt}
-\begin{tabularx}{\textwidth}{@{}X r@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}X R{62mm}@{}}
 \toprule
 \textbf{Measured Structural / Systems Metric} & \textbf{Observed Value} \\
 \midrule
-\multicolumn{2}{@{}l}{\textit{A. Real Multi-File Python Corpus (942 files, 471,839 LOC, 23,169 functions, 0 parse failures)}} \\
+\multicolumn{2}{@{}p{\textwidth}@{}}{\textit{A. Real Multi-File Python Corpus (942 files, 471,839 LOC, 23,169 functions, 0 parse failures)}} \\
 Fixed-Window AST Severance ($W=128 / 256 / 512$) & $52.59\%$ / $33.55\%$ / $19.19\%$ \\
 Avoidable Severance ($\mathrm{len}\le W$: $128 / 256 / 512$) & $37.42\%$ / $26.08\%$ / $16.79\%$ \\
 AST Skeleton Compression (w/ Docstrings / Sig-Only) & $3.58\times$ ($72.06\%$ red.) / $9.74\times$ ($89.74\%$ red.) \\
 Static Call Concentration (Top 1\% / 5\% / 10\% of 12,691 targets) & $44.67\%$ / $64.33\%$ / $72.75\%$ of $98{,}471$ calls \\
 \midrule
-\multicolumn{2}{@{}l}{\textit{B. Controlled Two-Stage MRL Funnel ($N=20{,}000$, $d=1536$, $Q=200$, Seed=42)}} \\
-Exact $d=1536$ Brute-Force Median Scan Latency & $12.892$\,ms (100.0\% baseline) \\
-MRL $d'=64$, $K_{\mathrm{cand}}=60$ / $150$ & $0.475$\,ms ($63.6\%$ Recall@10) / $0.747$\,ms ($99.2\%$, $17.27\times$) \\
-MRL $d'=128$, $K_{\mathrm{cand}}=60$ / $150$ & $0.513$\,ms ($71.2\%$ Recall@10) / $0.745$\,ms ($99.8\%$, $17.31\times$) \\
-MRL $d'=256$, $K_{\mathrm{cand}}=60$ / $150$ & $1.861$\,ms ($81.4\%$ Recall@10) / $2.113$\,ms ($99.9\%$, $6.10\times$) \\
-MRL $d'=512$, $K_{\mathrm{cand}}=60$ / $150$ & $2.924$\,ms ($90.4\%$ Recall@10) / $3.161$\,ms ($100.0\%$) \\
+\multicolumn{2}{@{}p{\textwidth}@{}}{\textit{B. Controlled Two-Stage MRL Funnel ($N=20{,}000$, $d=1536$, $Q=200$, Seed=42)}} \\
+Exact $d=1536$ Brute-Force Median Scan Latency & $12.892$\,ms ($100.0\%$ baseline) \\
+MRL $d'=64$ ($K_{\mathrm{cand}}=60$ / $150$) & $0.475$\,ms ($63.60\%$ R@10)\newline $0.747$\,ms ($99.20\%$, $17.27\times$) \\
+MRL $d'=128$ ($K_{\mathrm{cand}}=60$ / $150$) & $0.513$\,ms ($71.20\%$ R@10)\newline $0.745$\,ms ($99.75\%$, $17.31\times$) \\
+MRL $d'=256$ ($K_{\mathrm{cand}}=60$ / $150$) & $1.861$\,ms ($81.40\%$ R@10)\newline $2.113$\,ms ($99.85\%$, $6.10\times$) \\
+MRL $d'=512$ ($K_{\mathrm{cand}}=60$ / $150$) & $2.924$\,ms ($90.40\%$ R@10)\newline $3.161$\,ms ($100.0\%$, $4.08\times$) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -526,7 +537,7 @@ SWE-bench Multimodal~\cite{yang2025multimodal} & Visual Issue Repair & JS / TS &
 Multi-SWE-bench~\cite{zan2025multiswebench} & Polyglot Issue Repair & 8 languages & Full & 1,632 instances & Higher Docker setup cost; reveals Python skew \\
 SWE-bench-Live~\cite{zhang2025swelive} & Live Issue Resolution & Multi-lang & Full & 1,319+ (live) & Automated RepoLaunch; resists leakage \\
 SWE-bench Pro~\cite{deng2025swepro} & Long-Horizon Repair & Py, Go, JS, TS & Full & 1,865 (41 repos) & Enterprise difficulty; sub-25\% frontier resolve \\
-SWE-Lancer~\cite{miserendino2025swelancer} & Economic Freelance & JS / TS / Stack & Full & 1,488 tasks (\$1M pool) & Expensify-specific codebase; high eval cost \\
+SWE-Lancer~\cite{miserendino2025swelancer} & Economic Freelance & JS / TS / Stack & Full & 1,488 tasks (USD~1M pool) & Expensify-specific codebase; high eval cost \\
 SWE-Explore~\cite{zhang2026sweexplore} & Line Exploration & 10 languages & Full & 848 issues / 203 repos & Isolates exploration coverage from synthesis \\
 \bottomrule
 \end{tabularx}
@@ -665,7 +676,7 @@ Following established Empirical Software Engineering classification guidelines b
 
 \section{Conclusions}\label{sec:conclusions}
 
-The objective of this critical survey was to unify the algorithmic, infrastructural, evaluation, and security foundations governing repository-scale code intelligence across 2018--2026. By combining a curated synthesis of 99 primary sources with an arithmetic 5M-LOC sizing framework, a reproducible 942-module Python AST audit, and a controlled two-stage vector filtering test, we demonstrated why repository-level software engineering cannot be solved as generic document search. Fixed 256-token slicing breaks a third ($33.55\%$) of functions cleanly fitting within window bounds, static Python call graphs exhibit severe hub concentration ($44.67\%$ in top $1\%$ symbols), and benchmark audits expose an unresolved $21.6\%$ Oracle-Retrieval Gap alongside sub-$25\%$ resolve ceilings on long-horizon SWE-bench Pro tasks. Bridging these gaps requires co-designed AST-graph-vector storage indexes, topological KV-cached context assembly, MCP-hardened permission sandboxes, and execution-grounded co-training of retrieval-aware agents. All audit scripts and verified measurements are openly packaged for independent replication.
+The objective of this critical survey was to unify the algorithmic, infrastructural, evaluation, and security foundations governing repository-scale code intelligence across 2018--2026. By combining a curated synthesis of 99 primary sources with an arithmetic 5M-LOC sizing framework, a reproducible 942-module Python AST audit, and a controlled two-stage vector filtering test, we demonstrated why repository-level software engineering cannot be solved as generic document search. Fixed $256$-token slicing breaks a third ($33.55\%$) of all functions—and over a quarter ($26.08\%$) of functions fitting cleanly within window bounds—static Python call graphs exhibit severe hub concentration ($44.67\%$ in top $1\%$ symbols), and benchmark audits expose an unresolved $21.6\%$ Oracle-Retrieval Gap alongside sub-$25\%$ resolve ceilings on long-horizon SWE-bench Pro tasks. Bridging these gaps requires co-designed AST-graph-vector storage indexes, topological KV-cached context assembly, MCP-hardened permission sandboxes, and execution-grounded co-training of retrieval-aware agents. All audit scripts and verified measurements are openly packaged for independent replication.
 
 \subsection*{Acknowledgment}
 The author thanks the open-source contributors of Tree-sitter, Python AST tooling, and public benchmark initiatives (CrossCodeEval, SWE-bench, Multi-SWE-bench, and SWE-bench Pro) whose transparent datasets enabled primary verification of every audited figure.
@@ -674,7 +685,7 @@ The author thanks the open-source contributors of Tree-sitter, Python AST toolin
 
 \CompetingInterests{The author declares no competing financial or personal relationships that could have appeared to influence the work reported in this article.}
 
-\Data{The replication script, serialized benchmark outputs, and figure-generation code are openly available on GitHub (\url{https://github.com/ShivaGanesh1080-ops/repo-code-intelligence-survey}) and archived on Zenodo (\url{https://doi.org/10.5281/zenodo.24890366}).}
+\Data{The replication script, serialized benchmark outputs, and figure-generation code are openly available on GitHub at\\\url{https://github.com/ShivaGanesh1080-ops/repo-code-intelligence-survey}\\and archived on Zenodo (\url{https://doi.org/10.5281/zenodo.24890366}).}
 
 \Funding{No external funding was received for conducting this study.}
 
