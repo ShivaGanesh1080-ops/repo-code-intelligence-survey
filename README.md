@@ -3,7 +3,8 @@
 Companion replication package for:
 
 > **From Vector Retrieval to Agentic Context Synthesis for Repository-Scale Code Intelligence: A Critical Survey**  
-> Akku Shiva Ganesh (ORCID: [0009-0008-8711-2721](https://orcid.org/0009-0008-8711-2721), Department of Computer Science and Engineering, SR University)
+> Akku Shiva Ganesh (ORCID: [0009-0008-8711-2721](https://orcid.org/0009-0008-8711-2721), Department of Computer Science and Engineering, SR University)  
+> **Zenodo Archive (`v1.0.0`):** [https://doi.org/10.5281/zenodo.24890366](https://doi.org/10.5281/zenodo.24890366) (Concept DOI: [10.5281/zenodo.24890365](https://doi.org/10.5281/zenodo.24890365))
 
 ## Directory Structure
 
@@ -12,7 +13,7 @@ Companion replication package for:
   - `eisej/references.bib` — Primary-source-verified BibTeX bibliography (99 entries, 90 with verified DOIs)
   - `eisej/einformatica.cls`, `eisej/IEEEtran_for_EI.bst`, `eisej/EISEJ_logo.png`, `eisej/ORCID.pdf`, `eisej/by.pdf` — Official EISEJ class and template assets
   - `eisej/figures/` — Vector PDF plots referenced by `eisej_main.tex`
-- `eisej_submission_source.zip` — Clean EISEJ LaTeX source archive ready for upload alongside `eisej/eisej_main.pdf` (update the placeholder Zenodo DOI in `eisej/eisej_main.tex` once archived)
+- `eisej_submission_source.zip` — Clean EISEJ LaTeX source archive ready for upload alongside `eisej/eisej_main.pdf`
 - `main.tex`, `references.bib` — Earlier two-column IEEEtran draft
 - `scripts/run_benchmarks.py` — Deterministic script that:
   1. Verifies all 5M-LOC analytical vector/graph memory sizing equations;

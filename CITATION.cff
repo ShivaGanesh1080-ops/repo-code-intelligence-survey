@@ -9,4 +9,6 @@ authors:
     affiliation: "Department of Computer Science and Engineering, SR University"
     orcid: "https://orcid.org/0009-0008-8711-2721"
 repository-code: "https://github.com/ShivaGanesh1080-ops/repo-code-intelligence-survey"
+doi: "10.5281/zenodo.24890366"
+version: "v1.0.0"
 license: MIT
