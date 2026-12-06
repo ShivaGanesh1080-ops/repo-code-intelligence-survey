@@ -1,0 +1,23 @@
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.synctex.gz
+
+# Python caches & environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & upstream template staging directory
+.DS_Store
+Thumbs.db
+eisej_template/

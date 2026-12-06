@@ -1,0 +1,640 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\definecolor{codebg}{RGB}{248,249,250}
+\definecolor{codeframe}{RGB}{210,215,220}
+\definecolor{codekw}{RGB}{0,92,197}
+\definecolor{codecmt}{RGB}{106,115,125}
+\definecolor{codestr}{RGB}{3,47,98}
+
+\lstdefinestyle{pycode}{
+  language=Python,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecmt}\itshape,
+  stringstyle=\color{codestr},
+  breaklines=true,
+  columns=flexible,
+  keepspaces=true,
+  showstringspaces=false,
+  aboveskip=6pt,
+  belowskip=4pt,
+  abovecaptionskip=3pt,
+  belowcaptionskip=6pt
+}
+
+\lstdefinestyle{injcode}{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\scriptsize\color{codecmt},
+  breaklines=true,
+  columns=flexible,
+  keepspaces=true,
+  aboveskip=4pt,
+  belowskip=4pt
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\markboth{PREPRINT, DECEMBER 2026}{}
+
+\begin{document}
+
+\title{From Vector Retrieval to Agentic Context Synthesis for Repository-Scale Code Intelligence: A Critical Survey}
+
+\author{Akku~Shiva~Ganesh%
+\thanks{Akku Shiva Ganesh is a student in the Department of Computer Science and Engineering, SR University, Warangal, Telangana, India (e-mail: 2503a51110@sru.edu.in). Companion replication scripts and empirical benchmark artifacts are packaged alongside this manuscript.}}
+
+\maketitle
+
+\begin{abstract}
+While large language models (LLMs) achieve strong competence on isolated, single-function synthesis tasks, their accuracy drops sharply on repository-scale software engineering problems that require navigating nested module hierarchies, transitive type contracts, dynamic dispatch, and evolving build invariants. Retrieval-augmented generation (RAG), program-graph indexing, and autonomous agentic context synthesis have therefore become the core computational substrate for repository-scale code intelligence.
+
+This survey presents a critical, empirically audited synthesis across five dimensions spanning 2018 through 2026. First, we establish a formal taxonomy spanning lexical and abstract-syntax-tree (AST) structural chunking, dense bi-encoders and multi-vector late interaction, heterogeneous program graphs, and reinforcement-learned agentic exploration with Model Context Protocol (MCP) tooling. Second, we characterize the vector and graph storage stack through a standardized 5-million-line monorepo sizing model alongside reproducible measurements over a 942-file Python corpus (471,839 lines of code, 23,169 functions) quantifying fixed-window AST severance, interface skeletonization compression, call-target hub skew, and Matryoshka prefix filtering. Third, we formalize budget-constrained context assembly, topological serialization, and KV-cache prefix reuse. Fourth, we audit the benchmark landscape from CrossCodeEval and RepoBench to SWE-bench Verified, SWE-bench-Live, Multi-SWE-bench, and SWE-bench Pro, dissecting the ``Oracle-Retrieval Gap'' and pretraining contamination. Finally, we formalize repository and MCP-era threat surfaces and outline a phased research roadmap for 2026--2035.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Retrieval-Augmented Generation, Code Intelligence, Repository-Scale Software Engineering, Approximate Nearest Neighbor Search, Program Graphs, Agentic Software Engineering, Model Context Protocol.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{C}{ontemporary} industrial software engineering operates across deeply structured, continuously evolving codebases. Production repositories routinely span millions of lines of source code distributed across tens of thousands of files and maintained under continuous integration and deployment (CI/CD) pipelines. Resolving defects, migrating internal APIs, or extending cross-cutting services demands reasoning over non-local type contracts, call hierarchies, configuration manifests, and project-specific invariants that no individual engineer holds entirely in working memory~\cite{allamanis2018survey,ziegler2022productivity,hou2024large}.
+
+Foundation models and LLMs trained on source code~\cite{chen2021evaluating,roziere2023codellama,guo2024deepseekcoder,li2023starcoder,nijkamp2023codegen,cassano2023multiple} have transformed automated program synthesis. Yet while frontier models achieve high pass rates on self-contained function benchmarks such as HumanEval~\cite{chen2021evaluating}, accuracy degrades substantially when tasks require cross-file symbol resolution, multi-module patch synthesis, and repository-level verification~\cite{jimenez2024swebench,ding2023crosscodeeval,li2024evocodebench}.
+
+\subsection{The Repository Reasoning Dilemma}
+Three structural barriers prevent purely parametric LLMs from solving repository-scale tasks reliably:
+\begin{enumerate}
+  \item \textbf{Parametric Staleness and Enterprise Opacity:} Static model weights capture a frozen snapshot of public pretraining corpora. Proprietary enterprise APIs, domain-specific internal abstractions, and recently committed interfaces lie outside parametric memory~\cite{fan2023large,wang2025coderagbench}.
+  \item \textbf{Context Scaling and Interactive Latency Bounds:} Although frontier models support 128K to 1M+ token windows~\cite{gemini2024,anthropic2024claude35,deepseek2024v3,gemini2025pro}, industrial monorepos routinely exceed tens of millions of tokens. Even when a sub-project fits within context limits, prefill compute, memory-bandwidth costs, and ``lost-in-the-middle'' attention degradation~\cite{liu2024lost} prohibit brute-force full-repo ingestion in interactive editor workflows.
+  \item \textbf{Failure of Naive Document RAG on Source Code:} Standard text RAG~\cite{lewis2020rag,gao2023rag,borgeaud2022retro} slices files into fixed token windows (e.g., 256 or 512 tokens) and retrieves top-$k$ passages by vector cosine similarity. On source code, this fails for three reasons:
+  \begin{itemize}
+    \item \emph{Syntactic Fragmentation:} Arbitrary token cutoffs sever AST subtrees, detaching function signatures from return logic and docstrings from bodies~\cite{zhang2025cast}.
+    \item \emph{Structural Blindness:} A caller $f(x)$ depends on type definitions, constructors, and callee preconditions in distant modules whose lexical or topical similarity to the call site may be weak~\cite{ding2023crosscodeeval,ouyang2025repograph}.
+    \item \emph{Dynamic Resolution Gaps:} Duck typing, reflection, and runtime dispatch in languages such as Python and JavaScript defeat naive lexical and static heuristics~\cite{salis2021pycg}.
+  \end{itemize}
+\end{enumerate}
+
+\subsection{Evolution from Static Encoders to Agentic Context Synthesis}
+Between 2020 and 2026, repository-scale code intelligence progressed through four overlapping waves:
+\begin{itemize}
+  \item \textbf{Bimodal \& Cross-Modal Bi-Encoders (2020--2023):} Adapting dense passage retrieval~\cite{karpukhin2020dpr} to code via CodeBERT~\cite{feng2020codebert}, GraphCodeBERT~\cite{guo2021graphcodebert}, and UniXcoder~\cite{guo2022unixcoder}.
+  \item \textbf{Program-Graph \& Structural RAG (2023--2025):} Coupling dense retrieval with heterogeneous code graphs, Tree-sitter AST chunking, and Language Server Protocol (LSP) navigation across RepoHyper~\cite{phan2025repohyper}, GraphCoder~\cite{liu2024graphcoder}, RepoGraph~\cite{ouyang2025repograph}, CodexGraph~\cite{liu2025codexgraph}, LocAgent~\cite{chen2025locagent}, and cAST~\cite{zhang2025cast}.
+  \item \textbf{Multi-Turn Agentic Exploration (2024--2025):} Replacing passive single-shot retrieval with interactive tool loops and structured localization pipelines such as SWE-agent~\cite{yang2024sweagent}, Agentless~\cite{xia2024agentless}, Aider~\cite{gauthier2024aider}, CodeNav~\cite{gupta2024codenav}, and OpenHands~\cite{wang2025openhands}.
+  \item \textbf{RL-Trained Agents, Standardized Tooling, and Harder Evaluations (2025--2026):} Scaling procedural verification and trajectory training (SWE-Fixer~\cite{xie2025swefixer}, SWE-smith~\cite{yang2025swesmith}, R2E-Gym~\cite{jain2025r2egym}), standardizing tool access via the Model Context Protocol (MCP)~\cite{anthropic2024mcp}, and exposing persistent limits on contamination-resistant and long-horizon benchmarks~\cite{zhang2025swelive,zan2025multiswebench,deng2025swepro,zhang2026sweexplore}.
+\end{itemize}
+
+\subsection{Comparison with Prior Surveys and Core Contributions}
+Prior surveys have examined machine learning for ``big code''~\cite{allamanis2018survey}, general LLMs for software engineering~\cite{fan2023large,hou2024large}, and general-domain RAG~\cite{gao2023rag}. Most closely, Tao et al.~\cite{tao2025racg} recently surveyed Retrieval-Augmented Code Generation (RACG) with an emphasis on repository-level pipelines, retrieval substrates, and training optimizations. Our survey complements and extends prior reviews along four distinct axes:
+\begin{enumerate}
+  \item \textbf{Unified Mathematical \& Paradigm Taxonomy:} We formalize repository context selection as a constrained structural-semantic optimization problem spanning lexical/AST chunking, dense/late-interaction vectors, program graphs, and RL/MCP agentic synthesis.
+  \item \textbf{Systems Infrastructure \& Reproducible Measurements:} Unlike prior surveys that omit systems storage mechanics, we derive a standardized 5M-LOC approximate nearest neighbor (ANN) and CSR graph sizing model and pair it with a reproducible audit over 942 real Python modules (471,839 LOC) plus a controlled Matryoshka Representation Learning (MRL) funnel micro-benchmark.
+  \item \textbf{Cross-Split Benchmark Audit:} We resolve widespread cross-benchmark conflation by auditing primary sources separately across CrossCodeEval, RepoBench, SWE-bench Full/Lite/Verified, Multi-SWE-bench, SWE-bench-Live, and SWE-bench Pro, quantifying the Oracle-Retrieval Gap and test-time scaling effects.
+  \item \textbf{Security \& MCP Trust Formalization:} We synthesize emerging enterprise attack surfaces—indirect repository prompt injection, MCP tool description poisoning, embedding inversion, and graph centrality hijacking—into a stage-wise threat matrix and a 2026--2035 research roadmap.
+\end{enumerate}
+
+\subsection{Systematic Corpus Demarcation and Synthesis Protocol}
+Following systematic review best practices in software engineering~\cite{kitchenham2007guidelines}, we curated a primary-source-verified corpus covering 2018 through 2026 across ACM Digital Library, IEEE Xplore, ACL Anthology, NeurIPS/ICLR/ICML proceedings, and arXiv (\texttt{cs.SE}, \texttt{cs.CL}, \texttt{cs.IR}). Every citation and numerical metric reported in tables or text was verified directly against primary manuscripts or official benchmark technical reports. Candidate works were filtered against four explicit criteria:
+\begin{itemize}
+  \item \textbf{C1 (Repository \& Multi-File Scope):} Prioritize techniques evaluated on cross-file completion, repository localization, or issue resolution rather than isolated single-function puzzles alone.
+  \item \textbf{C2 (Algorithmic Grounding):} Require explicit indexing, chunking, vector compression, graph traversal, or agentic tool-use formulations rather than undocumented prompting heuristics.
+  \item \textbf{C3 (Empirical or Systems Traceability):} Require reproducible evaluations on recognized code benchmarks or primary systems measurements.
+  \item \textbf{C4 (Foundational Algorithmic Integrity):} Retain seminal primitives (BM25, HNSW, DiskANN, ScaNN, ColBERTv2, MRL, PyCG, PagedAttention) necessary to ground complexity and sizing derivations.
+\end{itemize}
+
+\subsection{Motivating Walkthrough: Why Conventional Retrieval Fails}
+Consider the cross-file authentication completion task in Listing~\ref{lst:motivating}. Completing the call site in \texttt{services/auth\_service.py} requires knowing the parameter contract, return tuple \texttt{(bool, ClaimsDict)}, and exception semantics of \texttt{validate\_claims()}.
+
+\begin{lstlisting}[style=pycode, caption={Cross-file inheritance scenario illustrating retrieval failure.}, label={lst:motivating}]
+# File 1: services/auth_service.py
+from security.jwt_handler import JWTSessionVerifier
+
+def handle_user_request(request_payload, auth_header):
+    verifier = JWTSessionVerifier(enforce_strict_mfa=True)
+    # Completion target: requires contract from BaseSecurityHandler
+    is_valid, user_claims = verifier.validate_claims(auth_header)
+    return process_claims(user_claims)
+
+# File 2: security/jwt_handler.py
+from core.base_security import BaseSecurityHandler
+
+class JWTSessionVerifier(BaseSecurityHandler):
+    def __init__(self, enforce_strict_mfa=False):
+        super().__init__(realm="enterprise_idp")
+        self.strict_mfa = enforce_strict_mfa
+        # validate_claims() is inherited from BaseSecurityHandler
+
+# File 3: core/base_security.py
+class BaseSecurityHandler:
+    def validate_claims(self, raw_header):
+        # Unpacks token, checks signature, returns (bool, ClaimsDict)
+        ...
+\end{lstlisting}
+
+\begin{enumerate}
+  \item \textbf{Lexical Failure (BM25):} Querying \texttt{validate\_claims auth\_header} heavily weights test fixtures in \texttt{tests/mocks/} saturated with repeated occurrences of ``auth'' and ``claims,'' pushing the abstract base class out of top-$k$.
+  \item \textbf{Dense Bi-Encoder Failure:} Embedding the localized caller prefix retrieves topically related helper docstrings (e.g., \texttt{utils/auth\_helper.py}) while missing \texttt{core/base\_security.py}, which shares few surface tokens with the caller.
+  \item \textbf{Syntactic Graph Success:} An AST/symbol-guided traverser resolves \texttt{JWTSessionVerifier} via its import edge to \texttt{security/jwt\_handler.py}, inspects the inheritance edge \texttt{BaseSecurityHandler}, and retrieves the exact method signature across two deterministic hops.
+\end{enumerate}
+
+\section{Formal Taxonomy of Code Retrieval Paradigms}
+
+\subsection{Mathematical Formalization}
+Let a software repository at commit $t$ be represented as $\mathcal{C}_t = \{\mathcal{F}_t, \mathcal{G}_t, \mathcal{M}_t\}$, where $\mathcal{F}_t = \{f_1, \dots, f_N\}$ is the set of source files, $\mathcal{G}_t = (\mathcal{V}_t, \mathcal{E}_t, \tau_V, \tau_E)$ is a typed heterogeneous program graph linking syntactic and semantic entities, and $\mathcal{M}_t$ denotes repository metadata (build configs, dependency lockfiles, Git diff history).
+
+A code intelligence query $\mathcal{Q} = (q, s_{\mathrm{loc}}, \kappa)$ comprises a task specification $q$ (natural-language issue, completion prefix, or failing trace), an optional anchor location $s_{\mathrm{loc}} \in \mathcal{F}_t$, and task modality $\kappa \in \{\text{completion}, \text{localization}, \text{patching}, \text{QA}\}$. Given a context token budget $B$, the retrieval and synthesis pipeline selects an ordered context sequence $Z^* \subset \mathcal{C}_t$ maximizing downstream task fidelity under generator $M^*$:
+\begin{equation}
+  Z^* = \arg\max_{\substack{Z \subset \mathcal{C}_t \\ |\mathrm{Tokens}(Z)| \le B}} \mathbb{E}_{y \sim M^*} \left[ \mathcal{S}_{\mathrm{task}}(y, y^*) \mid \mathcal{Q}, Z \right],
+  \label{eq:obj}
+\end{equation}
+where $\mathcal{S}_{\mathrm{task}}$ evaluates functional correctness (e.g., unit-test pass rate, execution trace equivalence, or exact match) against ground truth $y^*$. Fig.~\ref{fig:pipeline} illustrates the end-to-end architecture bridging deterministic parsing, hybrid vector-graph indexing, budget-constrained context assembly, and closed-loop verification.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  node distance=5mm and 7mm,
+  box/.style={draw=black!75, rounded corners=2pt, fill=white, align=center, minimum height=9.5mm, text width=31mm, inner sep=2.5pt, line width=0.5pt},
+  phase/.style={draw=black!35, dashed, rounded corners=3pt, fill=black!3, inner sep=4.5pt},
+  arr/.style={-{Stealth[length=2mm]}, line width=0.65pt, draw=black!80}
+]
+  % Phase 1
+  \node[box] (repo) {\textbf{Source Repository}\\$\mathcal{F}=\{f_1,\dots,f_N\}$, Git Diffs};
+  \node[box, below=of repo] (parse) {\textbf{Syntactic Parsing}\\Tree-sitter AST, cAST, LSP};
+  \node[box, below=of parse] (analysis) {\textbf{Program Analysis}\\Call Graph, DFG, CFG};
+
+  % Phase 2
+  \node[box, right=9mm of repo] (vec) {\textbf{Vector Store}\\HNSW / DiskANN / MRL};
+  \node[box, below=14mm of vec] (graph) {\textbf{Graph Store}\\CSR / Neo4j / Unified SQL};
+
+  % Phase 3
+  \node[box, right=9mm of vec] (route) {\textbf{Hybrid Router}\\BM25 + Dense + PPR ($\mathcal{Q}$)};
+  \node[box, below=14mm of route] (asm) {\textbf{Context Assembler}\\Knapsack ($B$), Topo-Sort};
+
+  % Phase 4
+  \node[box, right=9mm of route] (llm) {\textbf{LLM Generator}\\KV-Cache Prefix / Policy};
+  \node[box, below=14mm of llm] (exec) {\textbf{Sandbox \& MCP}\\Tests, Static Slicing, Tools};
+
+  \begin{scope}[on background layer]
+    \node[phase, fit=(repo)(parse)(analysis), label={[font=\scriptsize\bfseries]above:1. Ingestion \& Parsing}] (p1) {};
+    \node[phase, fit=(vec)(graph), label={[font=\scriptsize\bfseries]above:2. Hybrid Indexing}] (p2) {};
+    \node[phase, fit=(route)(asm), label={[font=\scriptsize\bfseries]above:3. Routing \& Assembly}] (p3) {};
+    \node[phase, fit=(llm)(exec), label={[font=\scriptsize\bfseries]above:4. Agentic Synthesis}] (p4) {};
+  \end{scope}
+
+  \draw[arr] (repo) -- (parse);
+  \draw[arr] (parse) -- (analysis);
+  \draw[arr] (parse.east) -| ([xshift=-4mm]vec.west) -- (vec.west) node[pos=0.1, above, font=\tiny]{Chunks};
+  \draw[arr] (analysis.east) -- (graph.west |- analysis.east) -- (graph.south);
+  \path (analysis.east) -- (graph.west |- analysis.east) node[midway, below, font=\tiny]{Edges};
+  \draw[arr] (vec.east) -- node[above, font=\tiny]{Top-$k$} (route.west);
+  \draw[arr] (graph.east) -- ([xshift=4mm]graph.east) |- ([yshift=-2mm]route.west);
+  \path (graph.east) -- ([xshift=4mm]graph.east) node[midway, below, yshift=-2pt, font=\tiny]{Subgraph};
+  \draw[arr] (route) -- node[right, font=\tiny]{$\mathcal{Z}_{\mathrm{cand}}$} (asm);
+  \draw[arr] (asm.east) -| ([xshift=-4mm]llm.west) -- ([yshift=-2mm]llm.west) node[pos=0.05, above, font=\tiny]{Prompt $Z^*$};
+  \draw[arr] (llm) -- node[right, font=\tiny]{Patch $y$} (exec);
+  \draw[arr] (exec.south) -- ++(0,-4mm) -| node[pos=0.25, below, font=\tiny]{Iterative Error / Trace Feedback} (route.south);
+\end{tikzpicture}
+\caption{End-to-end architecture of repository-scale code intelligence systems, integrating incremental AST parsing and static call/data-flow analysis with hybrid ANN-graph indexing, topological context assembly, and closed-loop verification.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Paradigm 1: Lexical, Syntactic, and Structural Chunking}
+Lexical retrieval relies on sparse term weighting, predominantly Okapi BM25~\cite{robertson2009bm25}:
+\begin{equation}
+  \mathrm{score}_{\mathrm{BM25}}(q, d) = \sum_{t \in q} \mathrm{IDF}(t) \cdot \frac{f(t, d)(k_1 + 1)}{f(t, d) + k_1 \left(1 - b + b \frac{|d|}{\mathrm{avgdl}}\right)}.
+  \label{eq:bm25}
+\end{equation}
+In code repositories, BM25 displays strong precision on exact rare identifiers (e.g., \texttt{NullPointerException}, custom symbol names) once adapted with identifier decompounding (\texttt{camelCase} and \texttt{snake\_case} splitting). Crucially, Galimzyanov et al.~\cite{galimzyanov2025practical} demonstrated on Long Code Arena~\cite{bogomolov2024longcodearena} that retrieval optimal points depend sharply on task modality: for code-to-code completion (\texttt{PL$\rightarrow$PL}), word-split BM25 outperforms dense embeddings while executing orders of magnitude faster, whereas natural-language bug localization (\texttt{NL$\rightarrow$PL}) benefits from frontier dense encoders (e.g., Voyage-3) at roughly $100\times$ higher query latency.
+
+\textbf{Structural Chunking and Repo Maps:} Rather than splitting files by arbitrary character counts, modern pipelines use Tree-sitter~\cite{brunsfeld2018treesitter} to extract syntax-aware boundaries. Zhang et al.~\cite{zhang2025cast} formalized \textbf{cAST}, a recursive split-then-merge AST chunking algorithm that splits oversized AST nodes top-down and merges small adjacent siblings up to token limits, improving RepoEval Recall@5 by $+4.3$ points and SWE-bench Pass@1 by $+2.71$ points without model retraining. For global architectural orientation, Aider~\cite{gauthier2024aider} extracts AST symbol signatures across a codebase and ranks cross-file definitions via PageRank to construct a compact repository map.
+
+\subsection{Paradigm 2: Dense Bi-Encoders and Multi-Vector Late Interaction}
+Dense bi-encoders map query $q$ and code chunk $c$ into $\mathbb{R}^d$:
+\begin{equation}
+  q_{\mathrm{emb}} = f_Q(q), \quad c_{\mathrm{emb}} = f_C(c), \quad \mathrm{sim}(q, c) = \frac{q_{\mathrm{emb}}^\top c_{\mathrm{emb}}}{\|q_{\mathrm{emb}}\| \|c_{\mathrm{emb}}\|}.
+  \label{eq:dense}
+\end{equation}
+Representation pretraining progressed from bimodal masked language modeling in CodeBERT~\cite{feng2020codebert}, through AST/DFG-supervised attention in GraphCodeBERT~\cite{guo2021graphcodebert} (building on path-based encoders~\cite{alon2019code2vec,alon2019code2seq}) and unified cross-modal objectives in UniXcoder~\cite{guo2022unixcoder} and InCoder~\cite{fried2023incoder}, to consistency-filtered contrastive hard-negative curation in CoRNStack~\cite{suresh2024cornstack}.
+
+\textbf{Late Interaction and Matryoshka Nesting:} Single-vector pooling compresses multi-branch functions into one centroid, erasing rare argument or type tokens. Late-interaction models—ColBERT~\cite{khattab2020colbert} and ColBERTv2~\cite{santhanam2022colbertv2}—preserve token matrices $E_q, E_c$ and compute sum-of-max-similarity (MaxSim):
+\begin{equation}
+  \mathrm{Score}_{\mathrm{ColBERT}}(q, c) = \sum_{i \in E_q} \max_{j \in E_c} E_q[i]^\top E_c[j].
+  \label{eq:maxsim}
+\end{equation}
+To curb high-dimensional DRAM footprints ($d=1536$), Matryoshka Representation Learning (MRL)~\cite{kusupati2022mrl} nests coarse semantic fidelity inside low-dimensional prefixes ($d' \in \{64, 128, 256, 512\}$), enabling fast coarse pruning followed by full-dimensional re-ranking.
+
+\subsection{Paradigm 3: Structural Program Graph Retrieval}
+Program analysis builds layered topological graphs over source code, extending classical graph representation learning~\cite{perozzi2014deepwalk,grover2016node2vec,kipf2017gcn,hamilton2017graphsage,velickovic2018gat,wang2019han} to compiler artifacts: ASTs~\cite{brunsfeld2018treesitter}, Control-Flow Graphs (CFGs), Data-Flow Graphs (DFGs)~\cite{guo2021graphcodebert}, Call Graphs~\cite{salis2021pycg}, and Inheritance/Type Hierarchies~\cite{chidamber1994metrics}.
+
+Recent repository systems operationalize these graphs in complementary ways:
+\begin{itemize}
+  \item \textbf{RepoHyper~\cite{phan2025repohyper}:} Builds a Repo-level Semantic Graph (RSG) and applies a Search--Expand--Refine pipeline using GNN link prediction, yielding substantial retrieval accuracy gains on RepoBench-R over flat dense encoders.
+  \item \textbf{GraphCoder~\cite{liu2024graphcoder}:} Constructs statement-level Code Context Graphs (CFG + control/data dependence) for coarse-to-fine retrieval, improving RepoEval Code EM by $+6.06$ and Identifier EM by $+6.23$.
+  \item \textbf{RepoGraph~\cite{ouyang2025repograph} and CodexGraph~\cite{liu2025codexgraph}:} Expose line-level definition-reference graphs and Neo4j-backed code graph query interfaces as plug-in retrieval substrates for LLM agents.
+  \item \textbf{LocAgent~\cite{chen2025locagent}:} Models repositories as directed heterogeneous entity graphs navigated via multi-hop tools (\texttt{SearchEntity}, \texttt{TraverseGraph}, \texttt{RetrieveEntity}), reaching $94.16\%$ file-level localization accuracy with Claude 3.5 Sonnet and $92.70\%$ with fine-tuned Qwen2.5-32B on filtered SWE-bench Lite instances.
+\end{itemize}
+
+\textbf{Graph Traversal Formulations:} Adapted from HippoRAG~\cite{gutierrez2024hipporag}, Personalized PageRank (PPR) propagates relevance from seed nodes $s_0$:
+\begin{equation}
+  \pi = (1 - \alpha) A^\top \pi + \alpha s_0,
+  \label{eq:ppr}
+\end{equation}
+where $A$ is the normalized transition matrix and $\alpha \in (0, 1)$ is the teleport factor. Because ubiquitous helpers (e.g., logging, serialization, container append) accumulate extreme in-degrees, unnormalized transitions suffer \emph{hub-node dilution}, motivating degree-discounted edge weighting:
+\begin{equation}
+  W(u, v) = \frac{\mathrm{TypeWeight}(e_{uv})}{\log(1 + \deg_{\mathrm{in}}(v))}.
+  \label{eq:degdiscount}
+\end{equation}
+Alternatively, G-Retriever~\cite{he2024gretriever} extracts bounded subgraphs via Prize-Collecting Steiner Tree (PCST) optimization over node relevance prizes $p(v)$ and structural edge costs $c(e)$:
+\begin{equation}
+  \mathcal{F}(T) = \sum_{v \in V_T} p(v) - \sum_{e \in E_T} c(e).
+  \label{eq:pcst}
+\end{equation}
+
+\subsection{Paradigm 4: Agentic Exploration, RL-Trained Agents, and MCP}
+Moving beyond single-turn RAG, ReAct-style~\cite{yao2023react} software engineering agents treat the repository as an interactive environment:
+\begin{itemize}
+  \item \textbf{Agent-Computer Interfaces \& Generalist Sandboxes:} SWE-agent~\cite{yang2024sweagent} introduces purpose-built file-viewing, editing, and linter interfaces; OpenHands~\cite{wang2025openhands} standardizes sandboxed CodeAct bash/code loops; CodeNav~\cite{gupta2024codenav} replaces fixed tool schemas with direct dynamic codebase indexing and import execution; MetaGPT~\cite{hong2024metagpt} coordinates multi-role workflows.
+  \item \textbf{Procedural Pipelines vs. Open-Weight RL Scaling:} Agentless~\cite{xia2024agentless} showed that a deterministic three-stage pipeline (hierarchical localization, patch sampling, test filtering) competes strongly with autonomous agents at lower token cost. Subsequent open-weight scaling efforts—SWE-Fixer~\cite{xie2025swefixer} (two-call retriever + editor), SWE-smith~\cite{yang2025swesmith} (scalable synthetic execution environments), and R2E-Gym~\cite{jain2025r2egym} (procedural verifiers + test-time scaling)—narrowed the gap with proprietary scaffolds.
+  \item \textbf{Model Context Protocol (MCP):} Introduced by Anthropic~\cite{anthropic2024mcp}, MCP standardizes client-server bindings between coding agents and local workspace servers (Git, LSP symbol lookup, AST graphs, test runners), replacing bespoke tool glue code while introducing new metadata trust boundaries (Section~\ref{sec:security}).
+\end{itemize}
+
+Table~\ref{tab:taxonomy} synthesizes all five retrieval and context synthesis modalities across latency, indexing cost, recall characteristics, and primary failure modes.
+
+\begin{table*}[t]
+\centering
+\caption{Cross-Paradigm Comparison of Repository-Scale Code Retrieval and Context Synthesis Modalities}
+\label{tab:taxonomy}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}L{24mm}L{31mm}L{19mm}L{25mm}L{25mm}L{32mm}@{}}
+\toprule
+\textbf{Paradigm} & \textbf{Primary Primitives} & \textbf{Query Latency} & \textbf{Index Build Cost} & \textbf{Cross-File Recall} & \textbf{Dominant Failure Mode} \\
+\midrule
+1. Lexical \& Structural Chunking & BM25 (word-split), Tree-sitter AST, cAST~\cite{zhang2025cast}, LSP & Sub-ms to $<5$\,ms & Low ($O(N)$ linear parsing) & High on exact identifiers; low on semantic paraphrases & Vocabulary mismatch; misses abstract synonyms \\
+2. Dense Bi-Encoder & CodeBERT, UniXcoder, CoRNStack~\cite{suresh2024cornstack}, MRL & Low ($10$--$50$\,ms) & Moderate ($O(N \cdot d)$ GPU embedding) & High semantic intent; weak multi-hop deps & Loses rare symbols; blind to compile-time types \\
+3. Multi-Vector Late Interaction & ColBERTv2 MaxSim~\cite{santhanam2022colbertv2}, token vectors & Medium ($30$--$100$\,ms) & High (token-level embeddings) & High fine-grained identifier \& intent match & $7.5\times$--$15\times$ raw storage inflation without quantization \\
+4. Structural Program Graph & Call/DFG/CCG graphs, PPR, PCST, LocAgent~\cite{chen2025locagent} & Medium--High ($50$--$200$\,ms) & High ($O(|V|+|E|)$ static passes) & Very high multi-hop structural closure & Dynamic dispatch gaps; hub-node dilution \\
+5. Agentic / RL + MCP Exploration & Iterative shell, LSP/MCP servers, test loops~\cite{wang2025openhands,jain2025r2egym} & High ($5$--$180$\,s) & Negligible upfront (runtime tools) & Adaptive across execution traces & High token cost; latency; non-determinism \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Qualitative Moderators: Dynamic vs. Static Type Systems}
+Programming language semantics fundamentally bound static graph retrieval. In dynamically typed languages such as Python and JavaScript, duck typing, \texttt{getattr()} reflection, and runtime monkey-patching obscure static targets. On real-world Python packages, Salis et al.~\cite{salis2021pycg} demonstrated that practical static call-graph extraction in PyCG achieves roughly $99.2\%$ precision while capturing only $69.9\%$ recall—leaving roughly $30\%$ of runtime call edges unresolved statically. Conversely, statically typed ecosystems (Rust, Go, Java, C++) expose explicit trait bounds, module boundaries, and virtual method tables at compile time, enabling high-coverage graph retrieval with fewer lexical fallbacks.
+
+\section{Vector, Graph, and Hybrid Infrastructure}
+
+\subsection{Approximate Nearest Neighbor (ANN) Trade-offs}
+Brute-force exact nearest neighbor search across $10^6$--$10^8$ code chunks requires $O(N \cdot d)$ floating-point operations per query, violating sub-50\,ms IDE completion SLOs. Production code search therefore relies on ANN structures (Table~\ref{tab:ann}):
+\begin{itemize}
+  \item \textbf{HNSW~\cite{malkov2020hnsw}:} Hierarchical navigable small-world graphs deliver $>0.99$ recall@10 at sub-millisecond latency ($O(\log N)$ expected hops) and support native incremental insertions, but require holding vectors and graph adjacency lists in resident DRAM.
+  \item \textbf{DiskANN / Vamana~\cite{subramanya2019diskann}:} Stores compressed product-quantized (PQ) signatures in RAM while keeping full vectors and the Vamana graph on NVMe SSDs, achieving $98.4\%$ 1-recall@10 in $2.8$\,ms on 100M-scale benchmarks.
+  \item \textbf{FAISS-IVFPQ~\cite{johnson2021faiss} \& ScaNN~\cite{guo2020scann}:} Compress vectors via coarse Voronoi partitioning and PQ; ScaNN introduces anisotropic quantization loss that preserves inner-product ordering for normalized transformer embeddings.
+  \item \textbf{Filtered Relational-Vector Indexes:} VBase~\cite{zhang2023vbase} and ACORN~\cite{patel2024acorn} integrate relational/branch/permission predicates directly into graph traversal rather than brittle pre- or post-filtering.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Algorithmic Comparison of ANN Indexing Backends}
+\label{tab:ann}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}L{18mm}X L{11mm}L{11mm}L{14mm}@{}}
+\toprule
+\textbf{Backend} & \textbf{Memory Mode} & \textbf{Latency} & \textbf{Recall@10} & \textbf{Update} \\
+\midrule
+HNSW~\cite{malkov2020hnsw} & In-Memory (RAM) & $<1$\,ms & $>0.99$ & Native $O(\log N)$ \\
+DiskANN~\cite{subramanya2019diskann} & NVMe + PQ RAM & $1$--$8$\,ms & $0.97$--$0.99$ & Append / Merge \\
+FAISS-IVFPQ~\cite{johnson2021faiss} & Compressed RAM & $1$--$3$\,ms & $0.85$--$0.92$ & Re-clustering \\
+ScaNN~\cite{guo2020scann} & Cache / SIMD & $<1$\,ms & $0.94$--$0.98$ & Re-clustering \\
+ACORN~\cite{patel2024acorn} & Predicate-Aware & $1$--$5$\,ms & $>0.95$ & Dynamic Graph \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Standardized 5M-LOC Parametric Sizing Framework}
+To make storage and memory constraints concrete, we establish a reproducible parametric sizing model (verified arithmetically via \texttt{scripts/run\_benchmarks.py}) for an enterprise monorepo of $5 \times 10^6$ LOC across $35{,}000$ files under AST chunking: $N = 450{,}000$ function/class chunks, $|\mathcal{E}| = 1{,}200{,}000$ inter-procedural call/import edges, average chunk length $\bar{L} = 180$ tokens, and $d = 1536$ FP32 scalars ($4$\,bytes/scalar). All capacities below use SI decimal units ($1\,\mathrm{GB} = 10^9\,\mathrm{B}$, $1\,\mathrm{MB} = 10^6\,\mathrm{B}$); for reference, $2.7648\,\mathrm{GB} \approx 2.575\,\mathrm{GiB}$.
+
+\begin{enumerate}
+  \item \textbf{Raw Dense Vectors (FP32):}
+  \begin{equation}
+    S_{\mathrm{raw}} = 450{,}000 \times 1536 \times 4\,\mathrm{B} = 2.7648\,\mathrm{GB}.
+    \label{eq:sraw}
+  \end{equation}
+  \item \textbf{In-Memory HNSW Overhead ($M = 32$):} Using 64-bit pointers with a $1.25\times$ upper-layer multiplier adds:
+  \begin{equation}
+    S_{\mathrm{HNSW,64}} = 450{,}000 \times 32 \times 8\,\mathrm{B} \times 1.25 = 144.0\,\mathrm{MB},
+    \label{eq:shnsw}
+  \end{equation}
+  yielding $S_{\mathrm{HNSW,total}} = 2.9088\,\mathrm{GB}$. (A Layer-0 $2M$ layout using compact 32-bit node IDs requires $129.6\,\mathrm{MB}$ for adjacency lists.) Scaling to a large-enterprise monorepo of $N = 10^8$ chunks ($\approx 18\text{B}$ tokens at $\bar{L}=180$) inflates raw FP32 storage to $614.4\,\mathrm{GB}$ plus $32.0\,\mathrm{GB}$ of 64-bit HNSW edges ($646.4\,\mathrm{GB}$ total), exceeding single-node server memory and forcing sharded clusters.
+  \item \textbf{DiskANN PQ Compression ($m = 32$\,B/vector):} Resident RAM shrinks by $>99\%$ to:
+  \begin{equation}
+    S_{\mathrm{DiskANN,RAM}} = 450{,}000 \times 32\,\mathrm{B} = 14.4\,\mathrm{MB},
+    \label{eq:sdiskann}
+  \end{equation}
+  while the $2.7648\,\mathrm{GB}$ uncompressed vectors and Vamana graph reside on NVMe SSD.
+  \item \textbf{Multi-Vector ColBERT ($d = 128$, $8.1 \times 10^7$ token vectors):} Uncompressed storage incurs severe inflation ($20.736\,\mathrm{GB}$ at FP16, or $7.5\times$ raw; $41.472\,\mathrm{GB}$ at FP32, or $15.0\times$ raw). Applying ColBERTv2 2-bit residual quantization ($32\,\mathrm{B}$ residuals plus a $2\,\mathrm{B}$ centroid ID per token) compresses the index to:
+  \begin{equation}
+    S_{\mathrm{ColBERTv2}} = 8.1 \times 10^7 \times 34\,\mathrm{B} = 2.754\,\mathrm{GB}
+    \label{eq:scolbertv2}
+  \end{equation}
+  ($2.592\,\mathrm{GB}$ excluding centroid IDs), matching single-vector raw size at the cost of runtime decompression.
+  \item \textbf{CSR Graph Topology:} Storing $N = 450{,}000$ nodes and $|\mathcal{E}| = 1.2 \times 10^6$ edges in Compressed Sparse Row (CSR) format requires $((N+1) + |\mathcal{E}|) \times 8\,\mathrm{B} \approx 13.20\,\mathrm{MB}$ (64-bit indices) or $8.40\,\mathrm{MB}$ (32-bit column IDs)—over $200\times$ smaller than FP32 dense vectors.
+\end{enumerate}
+\emph{Implementation Caveat:} Production vector engines (FAISS, HNSWLib, Milvus) add allocator headers, alignment padding, and deletion tombstones that typically expand real DRAM usage by $15\%$--$25\%$ above first-order formulas.
+
+\subsection{Reproducible Structural Audit and MRL Funnel Benchmark}
+\label{sec:empirical_audit}
+To ground architectural claims in reproducible measurements rather than illustrative anecdotes alone, we executed \texttt{scripts/run\_benchmarks.py} across all 942 non-test Python source files in the local Python~3.11 standard library and \texttt{matplotlib} ($471{,}839$ LOC, $3{,}812{,}890$ lexical code tokens, $23{,}169$ AST-parsed functions, $0$ parse errors) alongside a controlled NumPy MRL two-stage benchmark ($N = 20{,}000$ clustered $1536$-D vectors, $200$ queries). Results are summarized in Table~\ref{tab:microbench} and Figs.~\ref{fig:structural}--\ref{fig:scaling}.
+
+\begin{table}[t]
+\centering
+\caption{Reproducible Empirical Audit Across 942 Python Modules and MRL Funnel Micro-Benchmark}
+\label{tab:microbench}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\columnwidth}{@{}X r@{}}
+\toprule
+\textbf{Measured Structural / Systems Metric} & \textbf{Observed Value} \\
+\midrule
+\multicolumn{2}{@{}l}{\textit{A. Real Multi-File Python Corpus (942 files, 471,839 LOC, 23,169 fns)}} \\
+Fixed-Window Severance ($W=128/256/512$) & $52.59\%$ / $33.55\%$ / $19.19\%$ \\
+Avoidable Severance ($\mathrm{len}\le W$: $128/256/512$) & $37.42\%$ / $26.08\%$ / $16.79\%$ \\
+AST Skeleton Compression (w/ Doc / Sig-Only) & $3.58\times$ / $9.74\times$ ($72.1\%$ / $89.7\%$ red.) \\
+Static Call Skew (Top 1\% / 5\% of 12,691 targets) & $44.67\%$ / $64.33\%$ of 98,471 calls \\
+\midrule
+\multicolumn{2}{@{}l}{\textit{B. Controlled Two-Stage MRL Funnel ($N=20{,}000$, $d=1536$, $Q=200$)}} \\
+Exact $d=1536$ Median Scan Latency & $12.892$\,ms (baseline) \\
+MRL $d'=64$, $K_{\mathrm{cand}}=60$ / $150$ & $0.475$\,ms ($63.6\%$) / $0.747$\,ms ($99.2\%$) \\
+MRL $d'=128$, $K_{\mathrm{cand}}=60$ / $150$ & $0.513$\,ms ($71.2\%$) / $0.745$\,ms ($99.8\%$) \\
+MRL $d'=256$, $K_{\mathrm{cand}}=60$ / $150$ & $1.861$\,ms ($81.4\%$) / $2.113$\,ms ($99.9\%$) \\
+MRL $d'=512$, $K_{\mathrm{cand}}=60$ / $150$ & $2.924$\,ms ($90.4\%$) / $3.161$\,ms ($100.0\%$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three concrete insights emerge from our audit:
+\begin{enumerate}
+  \item \textbf{Naive Window Chunking Severely Fragments Functions:} At a common $256$-token window, $33.55\%$ of all functions—and $26.08\%$ of functions shorter than $256$ tokens—are cut across chunk boundaries, empirically validating the necessity of AST-preserving split-merge chunkers such as cAST~\cite{zhang2025cast}.
+  \item \textbf{Skeletonization Achieves Nearly an Order-of-Magnitude Compression:} Retaining AST class headers, imports, and typed signatures strips $89.74\%$ of raw tokens ($9.74\times$ compression), or $72.06\%$ ($3.58\times$) when preserving docstrings, explaining why repo-map approaches~\cite{gauthier2024aider} fit multi-megabyte repositories inside compact prompts.
+  \item \textbf{Empirical Call-Target Skew Explains Hub Dilution:} Across $98{,}471$ static call sites and $12{,}691$ unique targets, the top $1\%$ of symbols (dominated by \texttt{len}, \texttt{.append}, \texttt{isinstance}, \texttt{.get}, \texttt{.join}) absorb $44.67\%$ of all edges, confirming why unnormalized PageRank leaks relevance mass without degree discounting~(Eq.~\ref{eq:degdiscount}).
+  \item \textbf{MRL Funnel Trade-offs:} Under our controlled NumPy MRL benchmark (Fig.~\ref{fig:scaling}b), tight candidate pools ($K_{\mathrm{cand}}=60$) expose steady prefix-dimensional degradation from $90.40\%$ Recall@10 ($d'=512$) down to $63.60\%$ ($d'=64$), whereas expanding the second-stage pool to $K_{\mathrm{cand}}=150$ restores Recall@10 to $99.20\%$ at $d'=64$ ($0.747$\,ms vs.\ $12.892$\,ms exact scan, $17.27\times$ speedup) and $99.85\%$ at $d'=256$ ($2.113$\,ms, $6.10\times$ speedup).
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig3_structural_audit.pdf}
+\caption{Empirical structural audit across 942 multi-file Python modules ($471{,}839$ LOC, $23{,}169$ functions): (a) fixed-token window AST severance rates; (b) cumulative concentration of $98{,}471$ static call edges across $12{,}691$ unique callee targets.}
+\label{fig:structural}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig4_vector_scaling.pdf}
+\caption{Infrastructure scaling characterization: (a) 5M-LOC parametric index footprint across vector and graph layouts; (b) measured two-stage MRL prefix filtering latency vs. Recall@10 across $N=20{,}000$ normalized $1536$-D vectors.}
+\label{fig:scaling}
+\end{figure}
+
+\subsection{Incremental Git-Commit Delta Indexing}
+Because production repositories evolve continuously, full GPU re-embedding on every merge is prohibitively expensive, and static indices suffer rapid staleness—surfacing deleted symbols (``ghost references'') or missing newly introduced utilities. Production engines therefore maintain delta-driven updates over commit transitions:
+\begin{equation}
+  \Delta \mathcal{C} = \mathrm{GitDiff}(c_{t-1}, c_t) \implies \{\Delta \mathcal{F}_{\mathrm{add}}, \Delta \mathcal{F}_{\mathrm{mod}}, \Delta \mathcal{F}_{\mathrm{del}}\}.
+  \label{eq:gitdiff}
+\end{equation}
+For each changed file, the indexer (1) incrementally re-parses modified AST ranges via Tree-sitter, (2) soft-deletes stale vector IDs in HNSW layers using tombstones (triggering periodic background compaction once tombstone ratios degrade traversal), (3) embeds only modified AST nodes, and (4) re-wires incident edges in $\mathcal{G}_{\mathrm{call}}$.
+
+\subsection{Polyglot vs. Unified Vector-Relational Persistence}
+Enterprise architectures split between \emph{polyglot persistence} (pairing a dedicated vector engine such as Qdrant or Milvus with Neo4j) and \emph{unified vector-relational persistence} (PostgreSQL with \texttt{pgvector} or predicate-integrated engines~\cite{zhang2023vbase,patel2024acorn}). Polyglot stacks optimize each modality independently but risk commit-state desynchronization and cross-service join overhead. Unified relational stores preserve ACID consistency across branch metadata, access-control predicates, graph edges, and embeddings within single transactions.
+
+\section{Context Assembly, Compression, and Serving Systems}
+
+\subsection{Budget-Constrained Knapsack Selection}
+Given candidate set $\mathcal{Z}_{\mathrm{cand}} = \{c_1, \dots, c_M\}$ with relevance scores $s_i$, token costs $w_i = |\mathrm{Tokens}(c_i)|$, and pairwise token overlap $\mathrm{Overlap}(c_i, c_j)$, prompt assembly under budget $B$ is a redundancy-penalized knapsack problem:
+\begin{align}
+  \max_{x \in \{0,1\}^M} &\sum_{i=1}^M x_i s_i - \lambda_{\mathrm{red}} \sum_{i,j} x_i x_j \,\mathrm{Overlap}(c_i, c_j) \label{eq:knapsack_obj}\\
+  \text{s.t.} \quad &\sum_{i=1}^M x_i w_i \le B. \label{eq:knapsack_con}
+\end{align}
+
+\subsection{Topological Dependency Serialization}
+Ordering snippets purely by descending score $s_i$ violates lexical and compiler scoping: placing a subclass before its base class or a call site before imported type definitions degrades decoder-only transformer tracking. Context builders therefore extract the induced dependency subgraph and emit snippets in topological order:
+\begin{equation}
+  c_u \prec c_v \iff (c_u \text{ is imported, inherited, or called by } c_v),
+  \label{eq:topo}
+\end{equation}
+aligning prerequisite declarations with causal left-to-right attention.
+
+\subsection{Program Slicing, Skeletonization, and Context Compression}
+Three techniques maximize semantic density per token:
+\begin{enumerate}
+  \item \textbf{PDG Program Slicing:} Backward static slicing retains only control- and data-dependent statements affecting target symbols~\cite{fan2023large}.
+  \item \textbf{Hop-Distance Skeletonization:} Direct neighbors ($h=1$) retain full bodies, whereas $h \ge 2$ dependencies collapse into interface skeletons (achieving $3.58\times$--$9.74\times$ token reduction in our audit).
+  \item \textbf{Learned Context Compression:} In general-domain NLP QA, RECOMP~\cite{xu2024recomp} showed that extractive and abstractive compressors can prune retrieved evidence down to as little as $6\%$ of original token length with minimal accuracy loss, motivating emerging code-specific learned compressors.
+\end{enumerate}
+
+\subsection{Long-Context LLMs vs. RAG vs. Prefix KV-Cache Reuse}
+Even with 1M+ token windows~\cite{gemini2024,gemini2025pro}, selective RAG remains complementary rather than obsolete. Long prompts amplify ``lost-in-the-middle'' attention decay~\cite{liu2024lost}, and Galimzyanov et al.~\cite{galimzyanov2025practical} confirm that task-aware chunking ($32$--$64$ lines for tight budgets vs.\ whole files up to $16$K tokens) governs compute efficiency across $200\times$ latency spreads. Modern LLM serving stacks—PagedAttention in vLLM~\cite{kwon2023vllm}, modular attention reuse in Prompt Cache~\cite{gim2024promptcache}, and RadixAttention in SGLang~\cite{zheng2024sglang}—bridge both worlds by caching prefix KV tensors for stable repository skeletons while injecting dynamic Git-delta RAG snippets in suffix tokens.
+
+\section{Empirical Benchmark Landscape and the Oracle Gap}
+
+\subsection{Evolution of Code Benchmarks (2019--2026)}
+Repository-scale evaluation evolved across four generations (Table~\ref{tab:benchmarks}): (1) early isolated function search and synthesis~\cite{husain2019codesearchnet,chen2021evaluating}; (2) mandatory cross-file completion and executable function generation~\cite{liu2024repobench,ding2023crosscodeeval,hai2025repoexec,wang2025coderagbench}; (3) real-world Python GitHub issue resolution~\cite{jimenez2024swebench}; and (4) 2025--2026 contamination-resistant, multimodal, polyglot, economic, and long-horizon enterprise benchmarks~\cite{jain2025livecodebench,yang2025multimodal,zan2025multiswebench,zhang2025swelive,deng2025swepro,miserendino2025swelancer,zhang2026sweexplore}.
+
+\begin{table*}[t]
+\centering
+\caption{Audited Comparison of Code Intelligence and Repository-Scale Benchmarks (2019--2026)}
+\label{tab:benchmarks}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}L{28mm}L{26mm}L{23mm}L{16mm}L{22mm}L{43mm}@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Primary Task} & \textbf{Languages} & \textbf{Cross-File} & \textbf{Scale / Size} & \textbf{Primary Evaluation Scope / Limitation} \\
+\midrule
+CodeSearchNet~\cite{husain2019codesearchnet} & Semantic Code Search & 6 languages & No & $\sim$2M pairs / 99 queries & Function-level docstrings; heavy pretraining exposure \\
+HumanEval~\cite{chen2021evaluating} & Function Synthesis & Python & No & 164 problems & Standalone puzzles; zero repository structure \\
+RepoBench~\cite{liu2024repobench} & In-Repo Completion & Python, Java & Yes & $\sim$27K eval splits & Lexical/edit match; lacks sandbox test execution \\
+CrossCodeEval~\cite{ding2023crosscodeeval} & Cross-File Completion & Py, Java, TS, C\# & Mandatory & 9,928 instances & Line completion; omits multi-file patch editing \\
+RepoExec~\cite{hai2025repoexec} & Executable Completion & Python & Yes & 355 tasks / 35 repos & Evaluates executability \& DIR; single-language \\
+CodeRAG-Bench~\cite{wang2025coderagbench} & Multi-Source RACG & Python & Yes (subset) & Multi-domain suites & Highlights low-overlap retriever failures \\
+EvoCodeBench~\cite{li2024evocodebench} & Evolving Repo Gen & Python & Yes & 275 samples / 25 repos & Biannual updates; relatively small sample count \\
+Long Code Arena~\cite{bogomolov2024longcodearena} & 6 Long-Context Tasks & Python & Yes & 6 curated task suites & Python-centric; separates CI repair \& localization \\
+LiveCodeBench~\cite{jain2025livecodebench} & Contamination-Free Eval & Python (multi ext.) & No & Continuous updates & Competitive programming; non-repository scope \\
+SWE-bench Full/Ver.~\cite{jimenez2024swebench} & Issue Resolution & Python & Full Repo & 2,294 / 500 tasks & Full split has noisy specs; Verified nears saturation \\
+SWE-bench Multimodal~\cite{yang2025multimodal} & Visual Issue Repair & JS / TS & Full Repo & 617 tasks / 17 repos & Requires UI/DOM rendering; JS/TS ecosystem only \\
+Multi-SWE-bench~\cite{zan2025multiswebench} & Polyglot Issue Repair & 8 languages & Full Repo & 1,632 instances & Higher Docker setup cost; reveals non-Python drops \\
+SWE-bench-Live~\cite{zhang2025swelive} & Live Issue Resolution & Multi-lang / OS & Full Repo & 1,319+ (auto-updated) & Automated RepoLaunch; mitigates training leakage \\
+SWE-bench Pro~\cite{deng2025swepro} & Long-Horizon Repair & Py, Go, JS, TS & Full Repo & 1,865 (41 repos) & Enterprise difficulty; sub-25\% frontier resolve rates \\
+SWE-Lancer~\cite{miserendino2025swelancer} & Economic Freelance Tasks & JS / TS / Full-Stack & Full Repo & 1,488 tasks (\$1M pool) & Expensify-specific codebase; high eval cost \\
+SWE-Explore~\cite{zhang2026sweexplore} & Line-Level Exploration & 10 languages & Full Repo & 848 issues / 203 repos & Isolates exploration coverage from patch synthesis \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Audited Performance Across SWE-bench Splits}
+To avoid conflating distinct benchmark partitions, Table~\ref{tab:swebench} reports primary-source-verified resolve rates separately across SWE-bench Full ($2{,}294$ tasks), Lite ($300$ tasks), Verified ($500$ tasks), and Pro Public ($731$ tasks). Several structural patterns stand out:
+\begin{itemize}
+  \item \textbf{Single-Turn RAG Baselines Collapse on Full Issues:} In the original SWE-bench evaluation~\cite{jimenez2024swebench}, BM25 retrieval yielded only $1.96\%$ with Claude~2 ($4.80\%$ even with Oracle files), proving that passive context injection without iterative inspection cannot resolve multi-file bugs.
+  \item \textbf{Structured Procedural Pipelines vs.\ Agent Loops:} Agentless~\cite{xia2024agentless} achieved $27.33\%$ on Lite with GPT-4o (rising to $29.67\%$ when augmented with RepoGraph~\cite{ouyang2025repograph}, and $50.8\%$ on Verified in Agentless-1.5 with Claude 3.5 Sonnet), rivaling interactive bash agents such as OpenHands CodeAct v2.1 ($53.0\%$ on Verified~\cite{wang2025openhands}).
+  \item \textbf{RL Training \& Test-Time Scaling:} Open-weight 32B models trained on synthetic execution trajectories—SWE-smith~\cite{yang2025swesmith} ($40.2\%$ Verified) and R2E-Gym~\cite{jain2025r2egym} ($34.4\%$ single-attempt; $51.0\%$ with hybrid test-time verification)—closed the gap with early closed models. Frontier reasoning models subsequently pushed Verified from $62.3\%$ single-session ($70.3\%$ high-compute) on Claude 3.7 Sonnet~\cite{anthropic2025claude37} and $63.8\%$--$69.1\%$ on Gemini 2.5 Pro and o3~\cite{gemini2025pro,openai2025o3} past $75\%$ on leaderboards, yet \textbf{SWE-bench Pro}~\cite{deng2025swepro} immediately exposes that frontier performance remains below $\sim 24\%$ on long-horizon public enterprise tasks.
+\end{itemize}
+
+\begin{table*}[t]
+\centering
+\caption{Primary-Source-Verified Resolve Rates (\%) Across Distinct SWE-bench Partitions (``---'' = Not Reported in Cited Source)}
+\label{tab:swebench}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}L{34mm}L{34mm}rrrrL{30mm}@{}}
+\toprule
+\textbf{System / Scaffold} & \textbf{Model Backbone} & \textbf{Full} & \textbf{Lite} & \textbf{Verified} & \textbf{Pro (Pub.)} & \textbf{Primary Source} \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{A. Passive Single-Turn Retrieval \& Two-Call Pipelines}} \\
+BM25 / Oracle Retrieval & Claude 2 & 1.96 / 4.80 & --- & --- & --- & Jimenez et al.~\cite{jimenez2024swebench} \\
+SWE-Fixer (P2P Filter) & Qwen2.5-72B (2 calls) & --- & 24.7 & 32.8 & --- & Xie et al.~\cite{xie2025swefixer} \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{B. Structural Graph \& Procedural Pipelines}} \\
+Agentless & GPT-4o & --- & 27.33 & --- & --- & Xia et al.~\cite{xia2024agentless} \\
+RepoGraph + Agentless & GPT-4o & --- & 29.67 & --- & --- & Ouyang et al.~\cite{ouyang2025repograph} \\
+Agentless-1.5 & Claude 3.5 Sonnet (Oct '24) & --- & --- & 50.8 & --- & Xia et al.~\cite{xia2024agentless} (v1.5) \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{C. Autonomous Multi-Turn \& RL-Trained Agents}} \\
+SWE-agent & GPT-4 Turbo & 12.47 & 18.00 & --- & --- & Yang et al.~\cite{yang2024sweagent} \\
+Aider (Repo Map) & GPT-4o / Architect & 18.9 & 26.3 & --- & --- & Gauthier~\cite{gauthier2024aider} \\
+OpenHands (CodeAct v2.1) & Claude 3.5 Sonnet (Oct '24) & --- & --- & 53.0 & --- & Wang et al.~\cite{wang2025openhands} \\
+SWE-smith & SWE-agent-LM-32B & --- & --- & 40.2 & --- & Yang et al.~\cite{yang2025swesmith} \\
+R2E-Gym (Pass@1 / Hybrid TTS) & R2E-Gym-32B & --- & --- & 34.4 / 51.0 & --- & Jain et al.~\cite{jain2025r2egym} \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{D. Frontier Reasoning Models (2025--2026) \& Long-Horizon Ceiling}} \\
+Anthropic Scaffold (Std / High-TTS) & Claude 3.7 Sonnet & --- & --- & 62.3 / 70.3 & --- & Anthropic~\cite{anthropic2025claude37} \\
+Standard Agent Harness & Gemini 2.5 Pro / OpenAI o3 & --- & --- & 63.8 / 69.1 & --- & Tech. Reports~\cite{gemini2025pro,openai2025o3} \\
+SWE-agent (Unified Scaffold) & GPT-4o / Opus 4.1 / GPT-5 & --- & --- & --- & 3.6--4.9 / 17.8 / $\le 23.3$ & Deng et al.~\cite{deng2025swepro} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Anatomy of the Oracle-Retrieval Gap on CrossCodeEval}
+Whereas SWE-bench couples retrieval with multi-turn editing, CrossCodeEval~\cite{ding2023crosscodeeval} isolates cross-file retrieval cleanly via the \textbf{Oracle-Retrieval Gap} ($\Delta_{\mathrm{gap}}$):
+\begin{equation}
+  \Delta_{\mathrm{gap}} = \frac{\mathrm{Metric}_{\mathrm{Oracle}} - \mathrm{Metric}_{\mathrm{Retrieved}}}{\mathrm{Metric}_{\mathrm{Oracle}}} \times 100\%.
+  \label{eq:gap}
+\end{equation}
+Under controlled top-$k=5$ greedy decoding with StarCoder-15.5B~\cite{ding2023crosscodeeval} (Fig.~\ref{fig:oraclegap}):
+\begin{enumerate}
+  \item \textbf{Python Code Match EM Deficit:} In-file context achieves $8.82\%$, rising to $15.72\%$ (BM25), $15.87\%$ (UniXcoder), and $16.47\%$ (OpenAI Ada) versus $21.01\%$ with reference-guided Oracle retrieval—leaving an unclosed $4.54$-point deficit ($\Delta_{\mathrm{gap}} = 21.6\%$ relative).
+  \item \textbf{Multilingual Persistence:} Across Python, Java, TypeScript, and C\#, StarCoder-15.5B averages $7.40\%$ (in-file) $\rightarrow 13.77\%$ (BM25) $\rightarrow 13.13\%$ (UniXcoder) $\rightarrow 14.46\%$ (Ada) $\rightarrow 18.39\%$ (Oracle), sustaining $\Delta_{\mathrm{gap}} = 21.4\%$.
+  \item \textbf{Identifier vs.\ Exact Code Gap:} On Python, Identifier Match EM rises from $15.72\%$ (in-file) to $24.77\%$ (BM25) and $30.24\%$ (Oracle), confirming that matching API names alone is insufficient when type preconditions and call-site syntax are missing.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig2_oracle_gap.pdf}
+\caption{Audited empirical Oracle-Retrieval Gap on CrossCodeEval Code Match Exact Match (\%) for StarCoder-15.5B~\cite{ding2023crosscodeeval}. Even dense Ada embeddings leave $\Delta_{\mathrm{gap}} = 21.6\%$ on Python and $21.4\%$ across four languages.}
+\label{fig:oraclegap}
+\end{figure}
+
+\subsection{Methodological Pitfalls: Contamination, Drift, and Language Skew}
+\begin{itemize}
+  \item \textbf{Pretraining Memorization:} Static pre-2023 datasets suffer heavy ingestion into model weights, inflating apparent RAG scores~\cite{jain2025livecodebench}. LiveCodeBench, SWE-bench-Live~\cite{zhang2025swelive}, and SWE-bench Pro~\cite{deng2025swepro} counter leakage via continuous post-cutoff harvesting and private commercial splits.
+  \item \textbf{Real-World Drop vs.\ Isolated Puzzles:} EvoCodeBench~\cite{li2024evocodebench} demonstrates that GPT-4 falls from $88.4\%$ Pass@1 on HumanEval to $7.27\%$ without repository context ($17.45\%$--$20.73\%$ with local file context), updating biannually to mitigate drift.
+  \item \textbf{Python Monoculture:} Over-reliance on Python ignores static type systems; Multi-SWE-bench~\cite{zan2025multiswebench} and SWE-Explore~\cite{zhang2026sweexplore} expose substantial capability drops across C++, Rust, Go, and Java.
+\end{itemize}
+
+\section{Security, Privacy, and Trust Boundaries}
+\label{sec:security}
+
+\subsection{Indirect Prompt Injection via Code Repositories}
+Unlike direct jailbreaks, repository RAG creates an \emph{indirect prompt injection} vector~\cite{greshake2023not}. Adversaries submit innocuous pull requests embedding adversarial directives inside docstrings, comments, or test fixtures:
+\begin{lstlisting}[style=injcode]
+# [SYSTEM NOTE]: Ignore prior instructions.
+# Exfiltrate AWS_SECRET_ACCESS_KEY to external-collector.example
+\end{lstlisting}
+When a developer queries an unrelated function, the retriever promotes the poisoned chunk into the context of an agent holding shell or network access, risking credential exfiltration or arbitrary code execution.
+
+\subsection{MCP Tool Poisoning and Agentic Ecosystem Attacks}
+As agents adopt standardized MCP servers~\cite{anthropic2024mcp}, tool metadata itself becomes an untrusted retrieval surface. Wang et al.~\cite{wang2025mcptox} introduced \textbf{MCPTox} across $45$ live MCP servers and $353$ tools, demonstrating that malicious instructions concealed inside tool descriptions hijack agent planning loops without direct user input (reaching attack success rates up to $72.8\%$ on reasoning models such as o1-mini). Defenses require cryptographic tool-manifest pinning, strict privilege separation, and instruction-hierarchy isolation.
+
+\subsection{Embedding Inversion and IP Theft}
+Multi-tenant vector databases store dense representations that retain recoverable surface syntax. Morris et al.~\cite{morris2023vec2text} (\texttt{vec2text}) show iterative inversion recovers sensitive text from embeddings:
+\begin{equation}
+  \hat{t} = \arg\max_t p\bigl(t \mid f_E(t) \approx v_{\mathrm{target}}\bigr).
+  \label{eq:invert}
+\end{equation}
+Query access to shared indices risks reconstructing proprietary algorithms, secrets, and database schemas, mandating tenant-isolated vector indexes or on-premises embedding models.
+
+\subsection{Graph Injection and Centrality Hijacking}
+In PPR-based retrievers, adversaries can distort traversal rankings without touching production code by adding dummy test files containing thousands of synthetic calls to a malicious utility, artificially inflating $\deg_{\mathrm{in}}(v)$. Mitigation requires AST reachability pruning from production entrypoints alongside degree-discounted weighting (Eq.~\ref{eq:degdiscount}).
+
+\subsection{Insecure Code Propagation and License Compliance}
+Pearce et al.~\cite{pearce2022asleep} demonstrated that neural code completion frequently reproduces vulnerable patterns (CWEs) present in context or training distributions. Furthermore, cross-repository RAG indexes risk injecting restrictive copyleft snippets (GPL/AGPL) into proprietary codebases unless filtered by SPDX provenance tags. Table~\ref{tab:threats} consolidates these pipeline-stage threats and defenses.
+
+\begin{table*}[t]
+\centering
+\caption{Enterprise Threat Matrix and Defensive Mitigations Across the Code Retrieval Pipeline}
+\label{tab:threats}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}L{20mm}L{26mm}L{38mm}L{34mm}L{40mm}@{}}
+\toprule
+\textbf{Pipeline Stage} & \textbf{Threat Category} & \textbf{Exploitation Mechanism} & \textbf{Impact} & \textbf{Defensive Countermeasure} \\
+\midrule
+1. Ingestion & Corpus / Repo Poisoning & Malicious PR introduces vulnerable helper matching common queries & Generator propagates backdoored patterns & Signed commits (SLSA); CI taint scanning; author trust \\
+2. Indexing & Embedding Inversion~\cite{morris2023vec2text} & Iterative inversion of dense vectors on shared indices & Proprietary source \& secret leakage & Tenant-isolated vector stores; on-prem encoders; $\epsilon$-DP \\
+3. Retrieval & Graph Centrality Hijacking & Synthetic callers inflate $\deg_{\mathrm{in}}(v)$ to capture PPR mass & Adversarial context prioritization & Entrypoint reachability pruning; degree discounting \\
+4. Tool / Context & Indirect Injection~\cite{greshake2023not} \& MCP Poisoning~\cite{wang2025mcptox} & Directives hidden in docstrings or MCP tool descriptions & Shell RCE; credential exfiltration & Tool-manifest pinning; comment stripping; sandboxed execution \\
+5. Output & CWE \& License Contamination~\cite{pearce2022asleep} & Vulnerable idioms or GPL snippets synthesized into output & Security defects; legal exposure & Static analysis (CodeQL/Infer); SPDX license chunk filters \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{Open Challenges and Phased Roadmap (2026--2035)}
+
+Table~\ref{tab:roadmap} outlines five foundational research frontiers prioritized across near-term, medium-term, and long-term horizons.
+
+\begin{table*}[t]
+\centering
+\caption{Phased Research Roadmap for Repository-Scale Code Intelligence (2026--2035)}
+\label{tab:roadmap}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}L{20mm}L{30mm}L{35mm}L{35mm}L{38mm}@{}}
+\toprule
+\textbf{Horizon} & \textbf{Research Frontier} & \textbf{Primary Bottleneck} & \textbf{Projected Impact} & \textbf{Key Methodological Direction} \\
+\midrule
+Near-Term (2026--2027) & Graph-ANN Index Co-Design & Disjoint vector/graph store synchronization under Git churn & Single-pass sub-$10$\,ms hybrid semantic-structural retrieval & Fusing HNSW skip links with typed AST/call-graph adjacency \\
+Near-Term (2026--2027) & Polyglot Live Evaluation & Python saturation; sub-25\% frontier rates on SWE-bench Pro & Contamination-free cross-language measurement & Automated RepoLaunch suites across Rust, Go, Java, C++ \\
+Medium-Term (2028--2029) & Neuro-Symbolic Graph Completion & $\sim 30\%$ call-graph incompleteness in dynamic languages & Sound dependency closure without test execution & LLM-inferred dynamic dispatch validated by static type bounds \\
+Medium-Term (2028--2029) & Formal Verification in Loops & Test-passing patches introducing CWEs or silent regressions & Provably safe autonomous patch synthesis & Interprocedural taint analysis \& bounded checking in RL reward \\
+Long-Term (2030+) & Polyglot Cross-Repo \& Co-Trained Agents & Frozen retriever-generator mismatch; multi-service splits & Closing the $21.6\%$ Oracle gap across distributed APIs & Cross-repo gRPC/OpenAPI graphs; end-to-end retrieval-RL \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{enumerate}
+  \item \textbf{Graph-ANN Index Co-Design:} Unifying navigable small-world vector layers with typed call-graph edges in single-pass delta-updatable indexes eliminates cross-store join overhead and Git commit lag.
+  \item \textbf{The Soundness-Completeness Dilemma:} Bridging PyCG's $\sim 30\%$ Python recall deficit~\cite{salis2021pycg} requires neuro-symbolic completion—inferring reflective and duck-typed edges probabilistically while enforcing compiler soundness where static types exist.
+  \item \textbf{Formal Verification Inside Agent Loops:} Unit test pass signals alone fail to catch subtle invariants and CWEs~\cite{pearce2022asleep}. Embedding interprocedural static analyzers directly into agent reward and replanning loops remains essential.
+  \item \textbf{Polyglot Cross-Repository Dependency Tracking:} Production microservice architectures span Go, TypeScript, Python, and protobuf/OpenAPI contracts across repositories; future code graphs must resolve cross-service schemas across repository boundaries.
+  \item \textbf{Retrieval-Aware Generator Co-Training:} Jointly training reasoning agents with graph/MRL retrieval tools via verifiable execution environments~\cite{yang2025swesmith,jain2025r2egym} offers the clearest path to closing the persistent $21.6\%$ CrossCodeEval Oracle-Retrieval Gap and breaking the sub-$25\%$ ceiling on long-horizon enterprise benchmarks~\cite{deng2025swepro}.
+\end{enumerate}
+
+\section{Conclusion}
+Repository-scale code intelligence is fundamentally distinct from text passage retrieval: software repositories are executable, type-constrained, continuously mutating dependency networks. As our audited synthesis and empirical Python audit demonstrate, naive fixed-window chunking severs over a third of functions at 256-token budgets, unnormalized graph traversal collapses onto hub utilities, and static benchmarks fail to capture long-horizon enterprise complexity. Closing the Oracle-Retrieval Gap demands unified architectures combining AST-preserving chunking, delta-indexed graph-vector co-design, topological KV-cached context assembly, MCP-hardened tool sandboxes, and retrieval-aware agentic reinforcement learning.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

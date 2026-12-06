@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+title: "From Vector Retrieval to Agentic Context Synthesis for Repository-Scale Code Intelligence: A Critical Survey"
+message: "If you use the replication scripts, empirical audit data, or manuscript materials in this repository, please cite this work."
+type: software
+authors:
+  - given-names: "Akku Shiva"
+    family-names: "Ganesh"
+    email: "2503a51110@sru.edu.in"
+    affiliation: "Department of Computer Science and Engineering, SR University"
+    orcid: "https://orcid.org/0009-0008-8711-2721"
+repository-code: "https://github.com/ShivaGanesh1080-ops/repo-code-intelligence-survey"
+license: MIT
