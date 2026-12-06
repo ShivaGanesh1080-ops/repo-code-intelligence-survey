@@ -3,7 +3,7 @@
 Companion replication package for:
 
 > **From Vector Retrieval to Agentic Context Synthesis for Repository-Scale Code Intelligence: A Critical Survey**  
-> Akku Shiva Ganesh (ORCID: [0009-0008-8711-2721](https://orcid.org/0009-0008-8711-2721), Department of Computer Science and Engineering, SR University)  
+> Shiva Ganesh Akku (ORCID: [0009-0008-8711-2721](https://orcid.org/0009-0008-8711-2721), Department of Computer Science and Engineering, SR University)  
 > **Zenodo Archive (`v1.0.0`):** [https://doi.org/10.5281/zenodo.24890366](https://doi.org/10.5281/zenodo.24890366) (Concept DOI: [10.5281/zenodo.24890365](https://doi.org/10.5281/zenodo.24890365))
 
 ## Directory Structure
